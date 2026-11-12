@@ -1,0 +1,75 @@
+/* Layout + states that are clearer as plain CSS than as utility classes. */
+
+html, body { height: 100%; }
+body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
+#app { height: 100vh; height: 100dvh; }
+
+/* ---- Control surface layout ----------------------------------------------
+   Desktop: [video | side groups] on top, bottom groups across the full width.
+   Without video, or on narrow screens, everything flows in one column. */
+.surface {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.surface[data-video="sm"] { --video-w: 38%; }
+.surface[data-video="md"] { --video-w: 52%; }
+.surface[data-video="lg"] { --video-w: 66%; }
+
+.zone {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-start;
+  align-content: flex-start;
+  min-width: 0;
+}
+.zone > .group-card { flex: 0 1 auto; max-width: 100%; }
+.zone:empty { display: none; }
+
+@media (min-width: 900px) {
+  .surface.has-video {
+    grid-template-columns: minmax(0, var(--video-w)) minmax(14rem, 1fr);
+    grid-template-areas: "video side" "bottom bottom";
+  }
+  .surface.has-video > .zone-video { grid-area: video; }
+  .surface.has-video > .zone-side { grid-area: side; flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+  .surface.has-video > .zone-bottom { grid-area: bottom; }
+  .surface.has-video > .zone-side:empty { display: flex; }
+}
+
+/* ---- Button press feedback ------------------------------------------------- */
+.vbtn[data-press="pending"] { outline: 2px solid rgb(255 255 255 / 0.9); outline-offset: 2px; }
+.vbtn[data-press="ok"] { outline: 2px solid rgb(74 222 128); outline-offset: 2px; }
+.vbtn[data-press="error"] { outline: 3px solid rgb(248 113 113); outline-offset: 2px; animation: vbtn-shake 0.3s; }
+@keyframes vbtn-shake {
+  25% { translate: -3px 0; }
+  75% { translate: 3px 0; }
+}
+.surface.offline .vbtn { filter: saturate(0.25) brightness(0.75); }
+
+@media (prefers-reduced-motion: reduce) {
+  .vbtn[data-press="error"] { animation: none; }
+}
+
+/* ---- Editor ------------------------------------------------------------------ */
+.is-selected { outline: 2px solid rgb(96 165 250); outline-offset: 3px; }
+.vbtn.needs-fix:not(.is-selected) { outline: 2px dashed rgb(248 113 113); outline-offset: 2px; }
+
+[data-drop]::after {
+  content: "";
+  position: absolute;
+  background: rgb(96 165 250);
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 5;
+}
+[data-drop="before"]::after { left: -6px; top: 0; bottom: 0; width: 3px; }
+[data-drop="after"]::after { right: -6px; top: 0; bottom: 0; width: 3px; }
+[data-drop="above"]::after { top: -7px; left: 0; right: 0; height: 3px; }
+[data-drop="below"]::after { bottom: -7px; left: 0; right: 0; height: 3px; }
+[data-drop="into"] { outline: 2px dashed rgb(96 165 250); outline-offset: 3px; }
+[data-drop="into"]::after { display: none; }
+.zone[data-drop] { position: relative; }

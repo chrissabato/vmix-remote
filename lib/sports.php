@@ -1,0 +1,235 @@
+<?php
+// Sport configs: storage and validation of the button layout.
+
+const BUTTON_COLORS = ['zinc', 'stone', 'red', 'rose', 'orange', 'amber', 'yellow', 'lime', 'green', 'teal', 'sky', 'blue', 'indigo', 'purple', 'pink'];
+const TALLY_TYPES = ['none', 'program', 'preview', 'overlay', 'ftb', 'audiobus', 'audio', 'running', 'recording', 'streaming', 'external', 'multicorder', 'replay_recording', 'playlist'];
+const STATUS_TYPES = ['api', 'recording', 'streaming', 'external', 'multicorder', 'replay_recording', 'playlist', 'ftb'];
+const GROUP_ZONES = ['side', 'bottom'];
+const GROUP_SIZES = ['sm', 'md', 'lg'];
+const VIDEO_SIZES = ['sm', 'md', 'lg'];
+const AUDIO_BUSES = ['M', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
+
+function default_sport_config(): array
+{
+    return [
+        'video'  => 'md',
+        'status' => ['api', 'recording', 'streaming', 'replay_recording'],
+        'groups' => [],
+    ];
+}
+
+function sport_row_out(array $row, bool $full): array
+{
+    $out = [
+        'id'        => (int) $row['id'],
+        'name'      => $row['name'],
+        'vmix_host' => $row['vmix_host'],
+        'vmix_port' => (int) $row['vmix_port'],
+    ];
+    if ($full) {
+        $config = json_decode($row['config'], true);
+        $out += [
+            'call_key'   => $row['call_key'],
+            'call_name'  => $row['call_name'],
+            'config'     => is_array($config) ? $config + default_sport_config() : default_sport_config(),
+            'version'    => (int) $row['version'],
+            'updated_at' => $row['updated_at'],
+            'updated_by' => $row['updated_by'],
+        ];
+    }
+    return $out;
+}
+
+function sport_find(int $id): array
+{
+    $st = db()->prepare('SELECT * FROM sports WHERE id = ?');
+    $st->execute([$id]);
+    $row = $st->fetch();
+    if (!$row) {
+        throw new HttpError('Sport config not found', 404);
+    }
+    return $row;
+}
+
+function sport_list(): array
+{
+    $rows = db()->query('SELECT * FROM sports ORDER BY name COLLATE NOCASE')->fetchAll();
+    return array_map(function ($r) {
+        return sport_row_out($r, false);
+    }, $rows);
+}
+
+function sport_name_taken(string $name, int $exceptId = 0): bool
+{
+    $st = db()->prepare('SELECT 1 FROM sports WHERE name = ? AND id != ?');
+    $st->execute([$name, $exceptId]);
+    return (bool) $st->fetchColumn();
+}
+
+/** Validates the connection fields shared by create/update. */
+function sport_validate_fields(array $in): array
+{
+    $name = str_param($in, 'name', 60);
+    if ($name === '') {
+        throw new HttpError('Name is required');
+    }
+    $host = str_param($in, 'vmix_host', 253);
+    if (!valid_vmix_host($host)) {
+        throw new HttpError('vMix address must be an IP address or hostname (no http://, no port)');
+    }
+    $port = isset($in['vmix_port']) && $in['vmix_port'] !== '' ? int_param($in, 'vmix_port') : 8088;
+    if ($port < 1 || $port > 65535) {
+        throw new HttpError('vMix port must be 1–65535');
+    }
+    $callKey = str_param($in, 'call_key', 100);
+    if ($callKey !== '' && !preg_match('/^[A-Za-z0-9_-]+$/', $callKey)) {
+        throw new HttpError('vMix Call key may only contain letters and numbers');
+    }
+    $callName = str_param($in, 'call_name', 60);
+    return ['name' => $name, 'vmix_host' => $host, 'vmix_port' => $port, 'call_key' => $callKey, 'call_name' => $callName];
+}
+
+function clean_id($v): string
+{
+    if (is_string($v) && preg_match('/^[A-Za-z0-9_-]{1,24}$/', $v)) {
+        return $v;
+    }
+    return bin2hex(random_bytes(5));
+}
+
+function pick(array $src, string $key, array $allowed, string $default): string
+{
+    $v = $src[$key] ?? $default;
+    return in_array($v, $allowed, true) ? $v : $default;
+}
+
+/** Normalizes a config submitted by the editor. Throws HttpError on invalid content. */
+function sanitize_sport_config($cfg): array
+{
+    if (!is_array($cfg)) {
+        throw new HttpError('Invalid config');
+    }
+    $out = default_sport_config();
+    $out['video'] = pick($cfg, 'video', VIDEO_SIZES, 'md');
+
+    $status = [];
+    foreach ((array) ($cfg['status'] ?? []) as $s) {
+        if (in_array($s, STATUS_TYPES, true) && !in_array($s, $status, true)) {
+            $status[] = $s;
+        }
+    }
+    $out['status'] = $status;
+
+    $groups = $cfg['groups'] ?? [];
+    if (!is_array($groups) || count($groups) > 50) {
+        throw new HttpError('Too many groups (max 50)');
+    }
+    $seenIds = [];
+    $seenKeys = [];
+    foreach (array_values($groups) as $gi => $g) {
+        if (!is_array($g)) {
+            throw new HttpError('Invalid group');
+        }
+        $gid = clean_id($g['id'] ?? null);
+        while (isset($seenIds[$gid])) {
+            $gid = clean_id(null);
+        }
+        $seenIds[$gid] = true;
+        $title = str_param($g, 'title', 40);
+
+        $buttons = $g['buttons'] ?? [];
+        if (!is_array($buttons) || count($buttons) > 100) {
+            throw new HttpError("Group \"$title\" has too many buttons (max 100)");
+        }
+        $cleanButtons = [];
+        foreach (array_values($buttons) as $b) {
+            if (!is_array($b)) {
+                throw new HttpError('Invalid button');
+            }
+            $btn = sanitize_button($b, $title);
+            while (isset($seenIds[$btn['id']])) {
+                $btn['id'] = clean_id(null);
+            }
+            $seenIds[$btn['id']] = true;
+            if ($btn['key'] !== '') {
+                $k = strtolower($btn['key']);
+                if (isset($seenKeys[$k])) {
+                    throw new HttpError("Shortcut \"{$btn['key']}\" is used by both \"{$seenKeys[$k]}\" and \"{$btn['label']}\"");
+                }
+                $seenKeys[$k] = $btn['label'];
+            }
+            $cleanButtons[] = $btn;
+        }
+
+        $out['groups'][] = [
+            'id'      => $gid,
+            'title'   => $title,
+            'zone'    => pick($g, 'zone', GROUP_ZONES, 'bottom'),
+            'size'    => pick($g, 'size', GROUP_SIZES, 'md'),
+            'buttons' => $cleanButtons,
+        ];
+    }
+    return $out;
+}
+
+function sanitize_button(array $b, string $groupTitle): array
+{
+    $label = str_param($b, 'label', 40);
+    $function = str_param($b, 'function', 64);
+    $where = $label !== '' ? "Button \"$label\"" : "A button in \"$groupTitle\"";
+    if ($label === '') {
+        throw new HttpError("$where needs a label");
+    }
+    if (!preg_match('/^[A-Za-z][A-Za-z0-9_]{0,63}$/', $function)) {
+        throw new HttpError("$where needs a valid vMix function name");
+    }
+    $duration = str_param($b, 'duration', 6);
+    if ($duration !== '' && !preg_match('/^\d{1,6}$/', $duration)) {
+        throw new HttpError("$where: duration must be milliseconds");
+    }
+    $mix = str_param($b, 'mix', 2);
+    if ($mix !== '' && (!ctype_digit($mix) || (int) $mix < 1 || (int) $mix > 16)) {
+        throw new HttpError("$where: mix must be 1–16");
+    }
+    $key = str_param($b, 'key', 12);
+    if ($key !== '' && !preg_match('/^([!-~]|F([1-9]|1[0-2])|Space|Enter|Tab|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right))$/', $key)) {
+        throw new HttpError("$where: unsupported shortcut key");
+    }
+
+    $tally = is_array($b['tally'] ?? null) ? $b['tally'] : [];
+    $tallyType = pick($tally, 'type', TALLY_TYPES, 'none');
+    $tallyArg = '';
+    if ($tallyType === 'overlay') {
+        $a = (string) ($tally['arg'] ?? '');
+        $tallyArg = preg_match('/^[1-8]$/', $a) ? $a : '';
+    } elseif ($tallyType === 'audiobus') {
+        $a = strtoupper((string) ($tally['arg'] ?? ''));
+        $tallyArg = in_array($a, AUDIO_BUSES, true) ? $a : 'M';
+    }
+
+    return [
+        'id'       => clean_id($b['id'] ?? null),
+        'label'    => $label,
+        'function' => $function,
+        'input'    => str_param($b, 'input', 200),
+        'selected_name' => str_param($b, 'selected_name', 100),
+        'value'    => str_param($b, 'value', 500),
+        'duration' => $duration,
+        'mix'      => $mix,
+        'color'    => pick($b, 'color', BUTTON_COLORS, 'zinc'),
+        'key'      => $key,
+        'tally'    => ['type' => $tallyType, 'arg' => $tallyArg],
+    ];
+}
+
+function sport_find_button(array $config, string $buttonId): ?array
+{
+    foreach ($config['groups'] ?? [] as $g) {
+        foreach ($g['buttons'] ?? [] as $b) {
+            if (($b['id'] ?? null) === $buttonId) {
+                return $b;
+            }
+        }
+    }
+    return null;
+}

@@ -1,0 +1,9 @@
+# Runtime data (SQLite DB, sessions) — keep only the deny rule
+data/*
+!data/.htaccess
+
+# Local overrides
+config.php
+
+.DS_Store
+.vscode/

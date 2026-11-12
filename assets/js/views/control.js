@@ -1,0 +1,181 @@
+// Live control surface: buttons, tally, status bar, keyboard shortcuts, vMix Call video.
+
+import { api } from '../api.js';
+import { h, toast, cls } from '../ui.js';
+import { buttonClass, STATUS_TYPES } from '../theme.js';
+import { indexState, isLive, overlayChannels, statusValue } from '../tally.js';
+import { renderSurface, groupCard, buttonRow, buttonEl, videoFrame, callUrl, normalizeKey } from '../surface.js';
+
+const POLL_MS = 500;
+const POLL_HIDDEN_MS = 2000;
+
+export default async function control(root, { id }, ctx) {
+  root.append(h('p', { class: 'p-6 text-zinc-500' }, 'Loading…'));
+  let sport;
+  try {
+    ({ sport } = await api.get(`api/sports.php?id=${id}`));
+  } catch (e) {
+    if (!ctx.alive()) return;
+    root.replaceChildren(h('p', { class: 'p-6 text-red-300' }, e.message));
+    return;
+  }
+  if (!ctx.alive()) return;
+  try { localStorage.setItem('vmixremote.lastSport', String(id)); } catch { /* storage unavailable */ }
+
+  // ---- Header: sport name + status pills + edit link ----------------------
+  const pills = new Map();
+  const pillBox = h('div', { class: 'flex items-center gap-1.5 flex-wrap' });
+  for (const st of STATUS_TYPES.filter((s) => sport.config.status.includes(s.id))) {
+    const dot = h('span', { class: 'size-1.5 rounded-full bg-current' });
+    const el = h('span', {
+      title: st.desc,
+      class: 'inline-flex items-center gap-1.5 rounded px-2 h-6 text-[10px] font-bold uppercase tracking-wider ring-1 ring-inset bg-zinc-800/60 text-zinc-500 ring-zinc-700',
+    }, dot, st.id === 'api' ? 'vMix' : st.label);
+    pills.set(st.id, el);
+    pillBox.append(el);
+  }
+  ctx.setHeader(
+    h('span', { class: 'font-semibold truncate' }, sport.name),
+    pillBox,
+    ctx.user.role === 'admin' ? h('a', { href: `#/sport/${id}/edit`, class: `${cls.btn} ${cls.ghost} ml-auto h-7 px-2` }, 'Edit layout') : null,
+  );
+
+  // ---- Surface ------------------------------------------------------------
+  const entries = new Map(); // button id -> { btn, el, size, live, badge }
+  const keyMap = new Map();
+
+  const groupNode = (g) => groupCard(g, {
+    body: buttonRow(g, g.buttons.map((btn) => {
+      const el = buttonEl(btn, g.size);
+      const entry = { btn, el, size: g.size, live: false, badge: '' };
+      entries.set(btn.id, entry);
+      if (btn.key) keyMap.set(btn.key.toLowerCase(), entry);
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault(); // fire on press, not release, and don't steal keyboard focus
+        press(entry);
+      });
+      el.addEventListener('click', (e) => { if (e.detail === 0) press(entry); }); // keyboard-activated
+      return el;
+    })),
+  });
+
+  const src = callUrl(sport, ctx.user.username);
+  const video = src ? videoFrame(src) : null;
+  const iframe = video ? video.querySelector('iframe') : null;
+  const surface = renderSurface(sport, video, groupNode);
+
+  const banner = h('div', { class: 'hidden mx-3 mt-3 rounded-lg bg-red-950 ring-1 ring-red-700 text-red-100 px-3 py-2 text-sm', role: 'alert' });
+  const focusHint = h('div', {
+    class: 'hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 rounded-full bg-amber-400 text-zinc-950 text-sm font-medium px-4 py-1.5 shadow-lg',
+  }, 'Keyboard shortcuts paused while the video has focus — click anywhere outside it');
+
+  if (!sport.config.groups.length) {
+    surface.append(h('p', { class: 'text-zinc-500 text-sm p-2' },
+      'This sport config has no buttons yet.', ctx.user.role === 'admin' ? ' Use “Edit layout” to add some.' : ''));
+  }
+  root.replaceChildren(banner, surface, focusHint);
+
+  // ---- Pressing buttons -----------------------------------------------------
+  async function press(entry) {
+    const { el, btn } = entry;
+    const token = (entry.token = (entry.token || 0) + 1);
+    el.dataset.press = 'pending';
+    try {
+      await api.post('api/vmix.php', { sport: Number(id), button: btn.id }, { timeout: 5000 });
+      if (entry.token === token) el.dataset.press = 'ok';
+    } catch (e) {
+      if (entry.token === token) el.dataset.press = 'error';
+      toast(`${btn.label}: ${e.message}`, 'error');
+    }
+    setTimeout(() => { if (entry.token === token) delete el.dataset.press; }, el.dataset.press === 'error' ? 1500 : 350);
+    pollSoon();
+  }
+
+  // ---- Keyboard -------------------------------------------------------------
+  const onKey = (e) => {
+    if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && t.closest && t.closest('input, textarea, select, [contenteditable]')) return;
+    const entry = keyMap.get(normalizeKey(e).toLowerCase());
+    if (!entry) return;
+    e.preventDefault();
+    press(entry);
+  };
+  document.addEventListener('keydown', onKey);
+  const onBlur = () => setTimeout(() => {
+    if (iframe && document.activeElement === iframe) focusHint.classList.remove('hidden');
+  }, 0);
+  const onFocus = () => focusHint.classList.add('hidden');
+  window.addEventListener('blur', onBlur);
+  window.addEventListener('focus', onFocus);
+  ctx.onCleanup(() => {
+    document.removeEventListener('keydown', onKey);
+    window.removeEventListener('blur', onBlur);
+    window.removeEventListener('focus', onFocus);
+  });
+
+  // ---- Tally polling ----------------------------------------------------------
+  let timer = null;
+  let inflight = false;
+  let again = false;
+
+  function apply(state) {
+    const idx = indexState(state);
+    const online = !!state.online;
+    surface.classList.toggle('offline', !online);
+    banner.classList.toggle('hidden', online);
+    if (!online) banner.textContent = `${state.error || 'vMix is not responding'} — retrying…`;
+
+    for (const entry of entries.values()) {
+      const live = isLive(entry.btn, idx);
+      if (live !== entry.live) {
+        entry.live = live;
+        entry.el.className = buttonClass(entry.btn, entry.size, live);
+        entry.el.setAttribute('aria-pressed', String(live));
+      }
+      const badge = overlayChannels(entry.btn, idx).join(',');
+      if (badge !== entry.badge) {
+        entry.badge = badge;
+        const b = entry.el.querySelector('.ov-badge');
+        b.textContent = badge;
+        b.classList.toggle('hidden', !badge);
+      }
+    }
+
+    for (const [sid, el] of pills) {
+      const on = statusValue(sid, idx.state);
+      let c;
+      if (sid === 'api') c = on ? 'bg-green-500/15 text-green-300 ring-green-500/40' : 'bg-red-600 text-white ring-red-400 animate-pulse';
+      else c = on ? 'bg-red-600 text-white ring-red-400' : 'bg-zinc-800/60 text-zinc-500 ring-zinc-700';
+      el.className = `inline-flex items-center gap-1.5 rounded px-2 h-6 text-[10px] font-bold uppercase tracking-wider ring-1 ring-inset ${c}`;
+      if (sid === 'api') el.lastChild.textContent = on ? 'vMix' : 'vMix offline';
+      if (sid === 'api' && on && state.version) el.title = `vMix ${state.version} ${state.edition || ''}`;
+    }
+  }
+
+  async function poll() {
+    if (!ctx.alive()) return;
+    inflight = true;
+    try {
+      apply(await api.get(`api/state.php?sport=${id}`, { timeout: 5000 }));
+    } catch (e) {
+      if (e.status === 401) return;
+      apply({ online: false, error: e.status === 0 ? `Web server unreachable (${e.message})` : e.message });
+    } finally {
+      inflight = false;
+      if (ctx.alive()) {
+        clearTimeout(timer);
+        timer = setTimeout(poll, again ? 0 : (document.hidden ? POLL_HIDDEN_MS : POLL_MS));
+        again = false;
+      }
+    }
+  }
+  function pollSoon() {
+    if (inflight) { again = true; return; }
+    clearTimeout(timer);
+    poll();
+  }
+  ctx.onCleanup(() => clearTimeout(timer));
+  poll();
+}

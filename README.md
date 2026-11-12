@@ -1,0 +1,86 @@
+# vMix Remote
+
+A web control surface for running vMix remotely. Each sport has its own config, with
+buttons for any vMix function, live tally, a status bar, keyboard shortcuts and
+vMix Call return video.
+
+- **PHP 7.4+** with `pdo_sqlite`, `curl`, `simplexml` and `mbstring`
+- No build step and no CDN: Tailwind 4.3.3 (browser build) is vendored in `assets/vendor/`
+- SQLite database and PHP sessions are stored in `data/`
+
+## Install
+
+1. Upload this folder to the web server, e.g. `/var/www/html/remote/`.
+2. Make `data/` writable by PHP. (Better: point `data_dir` somewhere outside the web root. See below.)
+3. Open `https://…/remote/setup.php`. It checks the server and creates the first admin account.
+   After that it does nothing.
+4. Log in, click **+ New sport config**, and open **Sport settings** to enter the vMix address.
+
+### Optional `config.php`
+
+Copy `config.sample.php` to `config.php` to change the data folder, the vMix timeout or the session length.
+
+### Requirements on the network
+
+The **web server** talks to vMix, not the operator's browser. vMix's Web Controller must be
+enabled (Settings → Web Controller), and its port (default 8088) must be reachable *from the
+web server*. Add a firewall rule for the web server's IP if needed.
+
+## Using it
+
+| Role | Can do |
+|---|---|
+| **Operator** | Pick a sport config and run it. |
+| **Admin** | Everything above, plus edit sport configs and manage users. |
+
+**Control surface:** buttons fire on press. A white outline means sent, green means vMix
+confirmed, red with a toast means vMix refused it or couldn't be reached. Tally refreshes
+every 0.5 s. Program lights red, Preview green, overlays amber. Keyboard shortcuts are shown in
+the corner of each button. They pause while the vMix Call video has focus; click outside the
+video to resume.
+
+**Editor** (Edit layout):
+- Click a button or group title to edit it in the side panel. Drag to rearrange.
+- Groups go **beside** the video or **below** it.
+- *Add buttons from vMix inputs* on a group creates Preview, Cut or Overlay buttons in bulk.
+- **Test in vMix** runs the button's function immediately, using the saved vMix address.
+- **Import…** accepts an exported sport config or the old `baseball/buttons.json`.
+- **Export** downloads a backup.
+- Ctrl+S saves. Operators see changes after they reload.
+
+### Button fields
+
+| Field | Sent to vMix as | Notes |
+|---|---|---|
+| Function | `Function` | Any vMix shortcut function. The list is just a convenience. |
+| Input | `Input` | Title, short title, number or key. Titles survive reordering. |
+| Value | `Value` | e.g. bus letter for `AudioBus`, seconds for `ReplayMarkInOutLive` |
+| Duration | `Duration` | ms, for transitions |
+| Mix | `Mix` | 1–16, for multiple-mix setups |
+| Selected name | `SelectedName` | Title field for `SetText` etc. |
+| Tally | — | What lights the button up |
+
+## Files
+
+```
+index.php            app shell (single page app, hash routes)
+setup.php            first-run checks + first admin
+api/auth.php         login / logout / change password
+api/sports.php       sport config CRUD (admin writes)
+api/vmix.php         run a saved button (operators) or a test function (admins)
+api/state.php        vMix state for tally, normalized from the XML API
+api/users.php        user management (admin)
+lib/                 PHP code (blocked from the web)
+data/                SQLite + sessions (blocked from the web)
+assets/js/           ES modules: app.js router, views/, tally.js, theme.js, …
+assets/vendor/       Tailwind browser build 4.3.3
+```
+
+## Security notes
+
+- Logins use bcrypt and are rate limited (8 failures per IP per 15 min).
+- All writes need the session's CSRF token and a JSON body.
+- Operators can only trigger buttons saved in a config. They cannot send arbitrary functions.
+  Only admins can set vMix addresses, which keeps the server from being used as an open proxy.
+- If you also want the old campus-IP/Basic-Auth gate, you can keep an `.htaccess` `Require`
+  block. It works alongside the app login.
