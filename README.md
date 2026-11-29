@@ -73,7 +73,7 @@ api/users.php        user management (admin)
 lib/                 PHP code (blocked from the web)
 data/                SQLite + sessions (blocked from the web)
 assets/js/           ES modules: app.js router, views/, tally.js, theme.js, …
-assets/vendor/       Tailwind browser build 4.3.3
+assets/vendor/       Tailwind browser build 4.3.3 + its MIT license
 ```
 
 ## Security notes
@@ -84,3 +84,11 @@ assets/vendor/       Tailwind browser build 4.3.3
   Only admins can set vMix addresses, which keeps the server from being used as an open proxy.
 - If you also want the old campus-IP/Basic-Auth gate, you can keep an `.htaccess` `Require`
   block. It works alongside the app login.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
+
+`assets/vendor/tailwindcss-browser-4.3.3.js` is [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss),
+© Tailwind Labs, Inc., used under the MIT License. See
+[assets/vendor/LICENSE-tailwindcss](assets/vendor/LICENSE-tailwindcss).
