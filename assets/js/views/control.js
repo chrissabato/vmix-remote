@@ -1,7 +1,7 @@
 // Live control surface: buttons, tally, status bar, keyboard shortcuts, vMix Call video, Stream Deck.
 
 import { api } from '../api.js';
-import { h, toast, cls } from '../ui.js';
+import { h, toast, cls, icon } from '../ui.js';
 import { buttonClass, STATUS_TYPES } from '../theme.js';
 import { indexState, isLive, overlayChannels, statusValue } from '../tally.js';
 import { renderSurface, groupCard, groupBody, buttonEl, videoFrame, callUrl, normalizeKey, isEmbed, embedCard, isFaders, faderStrip, faderState, faderSyncs } from '../surface.js';
@@ -57,7 +57,7 @@ export default async function control(root, { id }, ctx) {
     if (on && document.activeElement && document.activeElement.tagName === 'IFRAME') document.activeElement.blur(); // give keyboard shortcuts back
     lockBtn.setAttribute('aria-pressed', String(on));
     lockBtn.title = on ? 'The video ignores the mouse. Click to unlock it (e.g. to use the vMix Call controls).' : 'Lock the video so the mouse can’t bring up the vMix Call controls';
-    lockBtn.replaceChildren(on ? '🔒 Video locked' : '🔓 Lock video');
+    lockBtn.replaceChildren(icon(on ? 'lock' : 'unlock', 'size-4'), on ? 'Video locked' : 'Lock video');
   }
   if (lockBtn) setVideoLock(false);
   const headerExtras = [lockBtn, deckBtn].filter(Boolean);
@@ -210,7 +210,7 @@ export default async function control(root, { id }, ctx) {
     videoCover = h('div', {
       class: 'hidden absolute inset-0 z-10 cursor-default',
       title: 'Video locked — unlock it in the header to use the vMix Call controls',
-    }, h('span', { class: 'absolute top-2 left-2 rounded-md bg-zinc-950/80 text-amber-300 text-xs font-semibold px-2 py-0.5 pointer-events-none' }, '🔒 Locked'));
+    }, h('span', { class: 'absolute top-2 left-2 inline-flex items-center justify-center size-6 rounded-md bg-zinc-950/80 text-amber-300 pointer-events-none', 'aria-label': 'Video locked' }, icon('lock', 'size-3.5')));
     video.append(videoCover);
     setVideoLock(videoLocked);
   }

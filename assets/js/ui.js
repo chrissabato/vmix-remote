@@ -28,6 +28,33 @@ function appendChildren(el, children) {
   }
 }
 
+// ---- Icons (inline SVG, drawn in currentColor) ----------------------------------------------
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const ICONS = {
+  // Padlock: body plus a shackle that is closed, or swung open to the right.
+  lock: [['rect', { x: 4, y: 10.5, width: 16, height: 10.5, rx: 2.5 }], ['path', { d: 'M8 10.5V7a4 4 0 0 1 8 0v3.5' }], ['path', { d: 'M12 15v2.5' }]],
+  unlock: [['rect', { x: 4, y: 10.5, width: 16, height: 10.5, rx: 2.5 }], ['path', { d: 'M8 10.5V7a4 4 0 0 1 7.75-1.4' }], ['path', { d: 'M12 15v2.5' }]],
+};
+
+/** An icon from ICONS, sized by `cls` (default 1em square). */
+export function icon(name, extraClass = '') {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', `shrink-0 ${extraClass || 'size-[1em]'}`);
+  for (const [tag, attrs] of ICONS[name] || []) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    svg.append(el);
+  }
+  return svg;
+}
+
 export const cls = {
   btn: 'inline-flex items-center justify-center gap-1.5 rounded-md h-8 px-3 text-sm font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400',
   primary: 'bg-blue-600 hover:bg-blue-500 text-white',
