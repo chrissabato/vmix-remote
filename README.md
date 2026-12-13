@@ -87,6 +87,12 @@ SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0fd9", MODE="0660", TAG+="uaccess"
 | Selected name | `SelectedName` | Title field for `SetText` etc. |
 | Tally | — | What lights the button up |
 
+**Web request buttons.** Set *When pressed* to **Web request (GET)** and enter a URL instead of a vMix
+function. The web server sends a plain GET to that URL (put any parameters in it), so the address must
+be reachable from the server. Redirects aren't followed; any reply below HTTP 400 counts as success.
+The timeout is `request_timeout_ms` in `config.php` (default 3000). **Test request** in the editor
+sends it once and shows the reply.
+
 ## Files
 
 ```

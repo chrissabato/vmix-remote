@@ -7,6 +7,7 @@ define('APP_VERSION', '1.0.0');
 $GLOBALS['APP_CONFIG'] = [
     'data_dir'         => APP_ROOT . '/data',
     'vmix_timeout_ms'  => 1500,
+    'request_timeout_ms' => 3000,
     'session_lifetime' => 43200,
     'session_name'     => 'vmixremote',
 ];
@@ -26,4 +27,5 @@ require_once __DIR__ . '/http.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/vmix.php';
+require_once __DIR__ . '/webrequest.php';
 require_once __DIR__ . '/sports.php';

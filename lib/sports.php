@@ -17,6 +17,7 @@ const VIDEO_DEFAULT = 52;
 const VIDEO_LEGACY = ['sm' => 38, 'md' => 52, 'lg' => 66]; // old Small/Medium/Large presets
 // Stream Deck keys are laid out on the XL's 8×4 grid (slot = row * 8 + column).
 const DECK_SLOTS = 32;
+const BUTTON_ACTIONS = ['vmix', 'http']; // http = GET a URL from the server
 const AUDIO_BUSES = ['M', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
 
 function default_sport_config(): array
@@ -169,7 +170,7 @@ function sanitize_sport_config($cfg): array
             if ($url === '') {
                 throw new HttpError("$label needs a URL");
             }
-            if (!valid_embed_url($url)) {
+            if (!valid_http_url($url)) {
                 throw new HttpError("$label: URL must start with https:// or http://");
             }
             $out['groups'][] = [
@@ -236,16 +237,6 @@ function sanitize_sport_config($cfg): array
     return $out;
 }
 
-/** Only plain web addresses can be embedded (no javascript:, data:, file: …). */
-function valid_embed_url(string $url): bool
-{
-    if (!preg_match('#^https?://#i', $url) || filter_var($url, FILTER_VALIDATE_URL) === false) {
-        return false;
-    }
-    $host = parse_url($url, PHP_URL_HOST);
-    return is_string($host) && $host !== '';
-}
-
 /** Orders buttons by row (stable) and renumbers rows 0..n-1 with no gaps. */
 function compact_rows(array $buttons): array
 {
@@ -274,11 +265,17 @@ function sanitize_button(array $b, string $groupTitle): array
 {
     $label = str_param($b, 'label', 40);
     $function = str_param($b, 'function', 64);
+    $action = pick($b, 'action', BUTTON_ACTIONS, 'vmix');
+    $url = $action === 'http' ? str_param($b, 'url', 2000) : '';
     $where = $label !== '' ? "Button \"$label\"" : "A button in \"$groupTitle\"";
     if ($label === '') {
         throw new HttpError("$where needs a label");
     }
-    if (!preg_match('/^[A-Za-z][A-Za-z0-9_]{0,63}$/', $function)) {
+    if ($action === 'http') {
+        if (!valid_http_url($url)) {
+            throw new HttpError("$where needs a URL starting with https:// or http://");
+        }
+    } elseif (!preg_match('/^[A-Za-z][A-Za-z0-9_]{0,63}$/', $function)) {
         throw new HttpError("$where needs a valid vMix function name");
     }
     $duration = str_param($b, 'duration', 6);
@@ -308,6 +305,8 @@ function sanitize_button(array $b, string $groupTitle): array
     return [
         'id'       => clean_id($b['id'] ?? null),
         'label'    => $label,
+        'action'   => $action,
+        'url'      => $url,
         'function' => $function,
         'input'    => str_param($b, 'input', 200),
         'selected_name' => str_param($b, 'selected_name', 100),

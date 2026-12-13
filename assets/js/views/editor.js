@@ -10,10 +10,18 @@ import * as deck from '../streamdeck.js';
 
 const KEY_RE = /^([!-~]|F([1-9]|1[0-2])|Space|Enter|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right))$/;
 const FN_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const URL_RE = /^https?:\/\/[^/\s?#]+/i;
+const isHttp = (b) => b.action === 'http';
+/** What's wrong with a button, or '' if it's fine. */
+const buttonProblem = (b) => {
+  if (!b.label || !b.label.trim()) return 'needs a label';
+  if (isHttp(b)) return URL_RE.test((b.url || '').trim()) ? '' : 'needs a URL starting with https:// or http://';
+  return FN_RE.test(b.function || '') ? '' : 'needs a valid vMix function';
+};
 
 function makeButton(p = {}) {
   return {
-    id: newId(), label: 'Button', function: '', input: '', selected_name: '', value: '', duration: '', mix: '',
+    id: newId(), label: 'Button', action: 'vmix', url: '', function: '', input: '', selected_name: '', value: '', duration: '', mix: '',
     color: 'zinc', key: '', row: 0, ...p, tally: { type: 'none', arg: '', ...(p.tally || {}) },
   };
 }
@@ -193,8 +201,8 @@ export default async function editor(root, { id }, ctx) {
       }
 
       const btnEl = (b) => {
-        const el = buttonEl(b, g.size, { draggable: 'true', title: b.function || 'No function set' });
-        if (!b.function || !FN_RE.test(b.function) || !b.label) el.classList.add('needs-fix');
+        const el = buttonEl(b, g.size, { draggable: 'true', title: isHttp(b) ? `GET ${b.url || '(no URL)'}` : (b.function || 'No function set') });
+        if (buttonProblem(b)) el.classList.add('needs-fix');
         if (sel && sel.kind === 'button' && sel.bid === b.id) el.classList.add('is-selected');
         el.addEventListener('click', () => select({ kind: 'button', bid: b.id }));
         return el;
@@ -687,6 +695,38 @@ export default async function editor(root, { id }, ctx) {
   }
 
   // ---- Button -------------------------------------------------------------------------
+  function httpSection(b) {
+    const urlHint = h('span', { class: 'block mt-1 text-xs' });
+    const updateUrlHint = () => {
+      const u = (b.url || '').trim();
+      if (!u) { urlHint.className = 'block mt-1 text-xs text-red-300'; urlHint.textContent = 'Required.'; }
+      else if (!URL_RE.test(u)) { urlHint.className = 'block mt-1 text-xs text-red-300'; urlHint.textContent = 'Must start with https:// or http://'; }
+      else { urlHint.className = 'block mt-1 text-xs text-zinc-500'; urlHint.textContent = 'Sent as a GET from the web server, so it must be reachable from the server. Put any parameters in the URL.'; }
+    };
+    updateUrlHint();
+    const result = h('span', { class: 'text-xs text-zinc-500 min-w-0 break-words' });
+    return section('Web request',
+      field('URL', textInput(b, 'url', { type: 'url', maxlength: 2000, placeholder: 'https://example.com/api?go=1', class: `${cls.input} font-mono` }, updateUrlHint), urlHint),
+      h('div', { class: 'flex items-center gap-2' },
+        button('Test request', 'secondary', {
+          class: 'shrink-0',
+          onclick: async () => {
+            if (!URL_RE.test((b.url || '').trim())) { toast('Enter a URL first', 'error'); return; }
+            result.className = 'text-xs text-zinc-500 min-w-0 break-words';
+            result.textContent = 'Sending…';
+            try {
+              const r = await api.post('api/vmix.php', { sport: Number(id), action: 'http', url: b.url.trim() }, { timeout: 15000 });
+              result.className = 'text-xs text-green-400 min-w-0 break-words';
+              result.textContent = r.message || 'OK';
+            } catch (e) {
+              result.className = 'text-xs text-red-300 min-w-0 break-words';
+              result.textContent = e.message;
+            }
+          },
+        }),
+        result));
+  }
+
   function buttonForm(g, b) {
     // Function
     const fnHint = h('span', { class: 'block mt-1 text-xs' });
@@ -801,7 +841,10 @@ export default async function editor(root, { id }, ctx) {
 
     return panel(`Button · ${g.title || 'Untitled group'}`,
       field('Label', textInput(b, 'label', { maxlength: 40 }), 'Keep it short — long labels wrap.'),
-      section('vMix action',
+      h('div', null, h('span', { class: cls.label }, 'When pressed'),
+        segmented([{ id: 'vmix', label: 'vMix function' }, { id: 'http', label: 'Web request (GET)' }], b.action || 'vmix',
+          (a) => { b.action = a; changed(); renderDrawer(); })),
+      isHttp(b) ? httpSection(b) : section('vMix action',
         field('Function', fnInput, fnHint),
         field('Input', inputField, inputHint),
         h('div', { class: 'grid grid-cols-3 gap-2' },
@@ -980,7 +1023,9 @@ export default async function editor(root, { id }, ctx) {
       }
       for (const b of g.buttons) {
         if (!b.label.trim()) return { sel: { kind: 'button', bid: b.id }, msg: 'A button needs a label' };
-        if (!FN_RE.test(b.function)) return { sel: { kind: 'button', bid: b.id }, msg: `“${b.label}” needs a valid vMix function` };
+        const problem = buttonProblem(b);
+        if (problem) return { sel: { kind: 'button', bid: b.id }, msg: `“${b.label}” ${problem}` };
+        if (isHttp(b)) continue;
         if (b.duration && !/^\d{1,6}$/.test(b.duration)) return { sel: { kind: 'button', bid: b.id }, msg: `“${b.label}”: duration must be a whole number of ms` };
       }
     }

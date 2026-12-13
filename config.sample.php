@@ -8,6 +8,9 @@ return [
     // Milliseconds to wait for vMix before giving up.
     'vmix_timeout_ms' => 1500,
 
+    // Milliseconds to wait for a web request button's URL before giving up.
+    'request_timeout_ms' => 3000,
+
     // How long a login lasts without activity (seconds).
     'session_lifetime' => 43200,
 ];

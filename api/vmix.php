@@ -1,6 +1,7 @@
 <?php
-// POST {sport, button}: run a saved button (any logged-in user).
-// POST {sport, function, input, value, duration, mix}: run an arbitrary function (admin only; editor "Test").
+// POST {sport, button}: run a saved button (any logged-in user): a vMix function or a web request (GET).
+// POST {sport, function, input, value, duration, mix} or {sport, action: "http", url}:
+//   run an unsaved button (admin only; editor "Test").
 require __DIR__ . '/../lib/bootstrap.php';
 
 api_handle(function () {
@@ -13,9 +14,6 @@ api_handle(function () {
     session_write_close();
 
     $row = sport_find(int_param($in, 'sport'));
-    if ($row['vmix_host'] === '') {
-        throw new HttpError('No vMix address set for this sport config');
-    }
 
     if (isset($in['button'])) {
         $config = json_decode($row['config'], true) ?: [];
@@ -30,6 +28,15 @@ api_handle(function () {
         }
         // Validate through the same rules the editor's save uses.
         $params = sanitize_button($in + ['label' => 'Test'], 'Test');
+    }
+
+    if (($params['action'] ?? 'vmix') === 'http') {
+        $result = web_get($params['url']);
+        json_out($result, $result['ok'] ? 200 : 502);
+        return;
+    }
+    if ($row['vmix_host'] === '') {
+        throw new HttpError('No vMix address set for this sport config');
     }
 
     $result = vmix_call($row['vmix_host'], (int) $row['vmix_port'], $params);
