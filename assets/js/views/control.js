@@ -1,10 +1,11 @@
-// Live control surface: buttons, tally, status bar, keyboard shortcuts, vMix Call video.
+// Live control surface: buttons, tally, status bar, keyboard shortcuts, vMix Call video, Stream Deck.
 
 import { api } from '../api.js';
 import { h, toast, cls } from '../ui.js';
 import { buttonClass, STATUS_TYPES } from '../theme.js';
 import { indexState, isLive, overlayChannels, statusValue } from '../tally.js';
 import { renderSurface, groupCard, groupBody, buttonEl, videoFrame, callUrl, normalizeKey } from '../surface.js';
+import * as deck from '../streamdeck.js';
 
 const POLL_MS = 500;
 const POLL_HIDDEN_MS = 2000;
@@ -34,10 +35,18 @@ export default async function control(root, { id }, ctx) {
     pills.set(st.id, el);
     pillBox.append(el);
   }
+  // Stream Deck: only offered when this sport config has keys assigned and the browser has WebHID.
+  const deckKeys = deck.deckKeys(sport.config);
+  const deckSlots = new Map(); // button id -> [slots]
+  deckKeys.forEach((bid, slot) => { if (bid) deckSlots.set(bid, [...(deckSlots.get(bid) || []), slot]); });
+  const deckBtn = deckSlots.size && 'hid' in navigator ? deck.deckButton(`${cls.btn} ${cls.ghost} h-7 px-2 ml-auto`) : null;
+  if (deckBtn) ctx.onCleanup(deckBtn.cleanup);
+
   ctx.setHeader(
     h('span', { class: 'font-semibold truncate' }, sport.name),
     pillBox,
-    ctx.user.role === 'admin' ? h('a', { href: `#/sport/${id}/edit`, class: `${cls.btn} ${cls.ghost} ml-auto h-7 px-2` }, 'Edit layout') : null,
+    deckBtn,
+    ctx.user.role === 'admin' ? h('a', { href: `#/sport/${id}/edit`, class: `${cls.btn} ${cls.ghost} ${deckBtn ? '' : 'ml-auto'} h-7 px-2` }, 'Edit layout') : null,
   );
 
   // ---- Surface ------------------------------------------------------------
@@ -76,19 +85,38 @@ export default async function control(root, { id }, ctx) {
   }
   root.replaceChildren(banner, surface, focusHint);
 
+  const refreshDeck = (entry) => { const s = deckSlots.get(entry.btn.id); if (s) deck.refresh(s); };
+  if (deckSlots.size) {
+    ctx.onCleanup(deck.use({
+      keySpec: (slot) => {
+        const entry = entries.get(deckKeys[slot]);
+        return entry ? { btn: entry.btn, live: entry.live, badge: entry.badge, press: entry.press } : null;
+      },
+      onPress: (slot) => { const entry = entries.get(deckKeys[slot]); if (entry) press(entry); },
+    }));
+  }
+
   // ---- Pressing buttons -----------------------------------------------------
   async function press(entry) {
     const { el, btn } = entry;
     const token = (entry.token = (entry.token || 0) + 1);
-    el.dataset.press = 'pending';
+    const setPress = (p) => {
+      if (entry.token !== token) return;
+      entry.press = p;
+      if (p) el.dataset.press = p; else delete el.dataset.press;
+      refreshDeck(entry);
+    };
+    setPress('pending');
+    let ok = true;
     try {
       await api.post('api/vmix.php', { sport: Number(id), button: btn.id }, { timeout: 5000 });
-      if (entry.token === token) el.dataset.press = 'ok';
+      setPress('ok');
     } catch (e) {
-      if (entry.token === token) el.dataset.press = 'error';
+      ok = false;
+      setPress('error');
       toast(`${btn.label}: ${e.message}`, 'error');
     }
-    setTimeout(() => { if (entry.token === token) delete el.dataset.press; }, el.dataset.press === 'error' ? 1500 : 350);
+    setTimeout(() => setPress(null), ok ? 350 : 1500);
     pollSoon();
   }
 
@@ -133,10 +161,12 @@ export default async function control(root, { id }, ctx) {
         entry.live = live;
         entry.el.className = buttonClass(entry.btn, entry.size, live);
         entry.el.setAttribute('aria-pressed', String(live));
+        refreshDeck(entry);
       }
       const badge = overlayChannels(entry.btn, idx).join(',');
       if (badge !== entry.badge) {
         entry.badge = badge;
+        refreshDeck(entry);
         const b = entry.el.querySelector('.ov-badge');
         b.textContent = badge;
         b.classList.toggle('hidden', !badge);

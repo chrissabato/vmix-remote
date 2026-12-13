@@ -13,6 +13,8 @@ const VIDEO_MIN = 25;
 const VIDEO_MAX = 80;
 const VIDEO_DEFAULT = 52;
 const VIDEO_LEGACY = ['sm' => 38, 'md' => 52, 'lg' => 66]; // old Small/Medium/Large presets
+// Stream Deck keys are laid out on the XL's 8×4 grid (slot = row * 8 + column).
+const DECK_SLOTS = 32;
 const AUDIO_BUSES = ['M', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
 
 function default_sport_config(): array
@@ -21,6 +23,7 @@ function default_sport_config(): array
         'video'  => VIDEO_DEFAULT,
         'status' => ['api', 'recording', 'streaming', 'replay_recording'],
         'groups' => [],
+        'streamdeck' => ['keys' => array_fill(0, DECK_SLOTS, null)],
     ];
 }
 
@@ -191,6 +194,18 @@ function sanitize_sport_config($cfg): array
             'buttons' => $cleanButtons,
         ];
     }
+
+    // Stream Deck: each slot holds the id of an on-screen button, or null.
+    $deckIn = is_array($cfg['streamdeck'] ?? null) ? $cfg['streamdeck'] : [];
+    $keysIn = is_array($deckIn['keys'] ?? null) ? array_values($deckIn['keys']) : [];
+    $keys = array_fill(0, DECK_SLOTS, null);
+    for ($i = 0; $i < DECK_SLOTS; $i++) {
+        $bid = $keysIn[$i] ?? null;
+        if (is_string($bid) && isset($seenIds[$bid]) && sport_find_button($out, $bid) !== null) {
+            $keys[$i] = $bid;
+        }
+    }
+    $out['streamdeck'] = ['keys' => $keys];
     return $out;
 }
 

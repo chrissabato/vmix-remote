@@ -5,7 +5,7 @@ buttons for any vMix function, live tally, a status bar, keyboard shortcuts and
 vMix Call return video.
 
 - **PHP 7.4+** with `pdo_sqlite`, `curl`, `simplexml` and `mbstring`
-- No build step and no CDN: Tailwind 4.3.3 (browser build) is vendored in `assets/vendor/`
+- No build step and no CDN: Tailwind 4.3.3 (browser build) and Elgato's Stream Deck WebHID library are vendored in `assets/vendor/`
 - SQLite database and PHP sessions are stored in `data/`
 
 ## Install
@@ -50,6 +50,27 @@ video to resume.
 - **Export** downloads a backup.
 - Ctrl+S saves. Operators see changes after they reload.
 
+### Stream Deck
+
+Elgato Stream Deck **XL** (32 keys) and **MK.2** (15 keys) work as a hardware control surface.
+
+- In the editor, **Stream Deck** opens an 8×4 key grid (the XL). Click a key to choose its button, or
+  drag a button from the layout onto a key; drag keys to swap them. The outlined 5×3 corner is what an
+  MK.2 shows. A button's panel also shows which key it is on.
+- Keys point at on-screen buttons, so they use the same label, color, function and tally. They light up
+  red/green/amber with program/preview/overlay, like the screen.
+- On the control page, **Connect Stream Deck** appears when the sport config has keys assigned.
+  The browser remembers the device and reconnects on later visits and when it is plugged back in.
+- Connecting a deck in the editor previews the layout live; pressing a key selects it in the panel.
+
+Requirements: **Chrome or Edge** on a computer (WebHID), the site served over **HTTPS**, and the
+Elgato Stream Deck app **quit**. On Linux, allow the browser to open the device with a udev rule,
+e.g. `/etc/udev/rules.d/50-elgato-stream-deck.rules`:
+
+```
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0fd9", MODE="0660", TAG+="uaccess"
+```
+
 ### Button fields
 
 | Field | Sent to vMix as | Notes |
@@ -75,7 +96,7 @@ api/users.php        user management (admin)
 lib/                 PHP code (blocked from the web)
 data/                SQLite + sessions (blocked from the web)
 assets/js/           ES modules: app.js router, views/, tally.js, theme.js, …
-assets/vendor/       Tailwind browser build 4.3.3 + its MIT license
+assets/vendor/       Tailwind browser build 4.3.3, Stream Deck WebHID bundle 7.9.0, their licenses
 ```
 
 ## Security notes
@@ -94,3 +115,8 @@ MIT, see [LICENSE](LICENSE).
 `assets/vendor/tailwindcss-browser-4.3.3.js` is [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss),
 © Tailwind Labs, Inc., used under the MIT License. See
 [assets/vendor/LICENSE-tailwindcss](assets/vendor/LICENSE-tailwindcss).
+
+`assets/vendor/elgato-stream-deck-webhid-7.9.0.js` is
+[@elgato-stream-deck/webhid](https://github.com/Julusian/node-elgato-stream-deck) 7.9.0 and its
+dependencies, bundled into one ES module with esbuild; MIT (tslib: 0BSD). See
+[assets/vendor/LICENSE-elgato-stream-deck](assets/vendor/LICENSE-elgato-stream-deck).

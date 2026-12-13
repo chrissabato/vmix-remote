@@ -6,6 +6,7 @@ import { COLORS, swatchClass, TALLY_TYPES, AUDIO_BUSES, STATUS_TYPES, VIDEO_MIN,
 import { renderSurface, groupCard, buttonRow, buttonRows, rowsOf, usesRows, buttonEl, keyLabel, normalizeKey } from '../surface.js';
 import { VMIX_FUNCTIONS, findFunction, suggestTally } from '../vmix-functions.js';
 import { exportSport, isExport, isLegacy, convertLegacy, downloadJson, pickJsonFile, newId } from '../import-export.js';
+import * as deck from '../streamdeck.js';
 
 const KEY_RE = /^([!-~]|F([1-9]|1[0-2])|Space|Enter|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right))$/;
 const FN_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
@@ -65,7 +66,8 @@ export default async function editor(root, { id }, ctx) {
 
   let draft = clone(saved);
   let savedSnap = snap(draft);
-  let selection = null; // {kind:'sport'} | {kind:'group', gid} | {kind:'button', bid}
+  let selection = null; // {kind:'sport'} | {kind:'group', gid} | {kind:'button', bid} | {kind:'deck', slot, assign}
+  let drawerCleanup = null;
   let saving = false;
   let inputs = [];
   let inputsStatus = 'Not loaded';
@@ -108,6 +110,7 @@ export default async function editor(root, { id }, ctx) {
 
   const toolbar = h('div', { class: 'shrink-0 flex flex-wrap items-center gap-2 px-3 py-2 border-b border-zinc-800 bg-zinc-900/60' },
     button('Sport settings', 'secondary', { onclick: () => select({ kind: 'sport' }) }),
+    button('Stream Deck', 'secondary', { onclick: () => select({ kind: 'deck', slot: null }), title: 'Assign buttons to Stream Deck keys' }),
     button('Import…', 'ghost', { onclick: importFile, title: 'Load a layout exported from here, or the old buttons.json' }),
     button('Export', 'ghost', { onclick: exportFile }),
     h('span', { class: 'flex-1' }),
@@ -131,8 +134,15 @@ export default async function editor(root, { id }, ctx) {
     saveBtn.textContent = saving ? 'Saving…' : 'Save';
     discardBtn.disabled = !dirty || saving;
   }
+  /** Keeps 32 Stream Deck slots and drops keys whose button was deleted. */
+  function normalizeDeck() {
+    const ids = new Set(groups().flatMap((g) => g.buttons.map((b) => b.id)));
+    draft.config.streamdeck = { ...(draft.config.streamdeck || {}), keys: deck.deckKeys(draft.config).map((k) => (k && ids.has(k) ? k : null)) };
+  }
+
   function changed() {
     normalizeRows();
+    normalizeDeck();
     renderCanvas();
     updateChrome();
   }
@@ -211,6 +221,7 @@ export default async function editor(root, { id }, ctx) {
     const scrollTop = canvas.scrollTop;
     canvas.replaceChildren(surface);
     canvas.scrollTop = scrollTop;
+    deck.refresh();
   }
 
   /** Drag handle on the video's right edge; also responds to arrow keys. */
@@ -287,9 +298,11 @@ export default async function editor(root, { id }, ctx) {
 
   function renderDrawer() {
     onInputsChanged = null;
+    if (drawerCleanup) { drawerCleanup(); drawerCleanup = null; }
     const s = selection;
     let body;
     if (s && s.kind === 'sport') body = sportForm();
+    else if (s && s.kind === 'deck') body = deckForm(s);
     else if (s && s.kind === 'group' && findGroup(s.gid)) body = groupForm(findGroup(s.gid));
     else if (s && s.kind === 'button' && locateButton(s.bid)) { const { g, b } = locateButton(s.bid); body = buttonForm(g, b); }
     else {
@@ -375,6 +388,136 @@ export default async function editor(root, { id }, ctx) {
         h('div', null, h('span', { class: cls.label }, `Video width · ${videoPct(draft.config.video)}%`),
           h('p', { class: 'text-xs text-zinc-500' }, `Drag the handle on the right edge of the video to resize it (${VIDEO_MIN}–${VIDEO_MAX}% of the screen). On phones and narrow windows the video is always full width.`))),
       section('Status bar', ...statusBoxes));
+  }
+
+  // ---- Stream Deck ---------------------------------------------------------------------
+  const deckSlotsOf = (bid) => deck.deckKeys(draft.config).flatMap((k, i) => (k === bid ? [i] : []));
+  const onMk2 = (slot) => slot % deck.DECK_COLS < deck.MK2_COLS && Math.floor(slot / deck.DECK_COLS) < deck.MK2_ROWS;
+
+  function setDeckKey(slot, bid) {
+    const keys = deck.deckKeys(draft.config);
+    keys[slot] = bid;
+    draft.config.streamdeck = { ...(draft.config.streamdeck || {}), keys };
+    changed();
+  }
+
+  function deckLine(b) {
+    const slots = deckSlotsOf(b.id);
+    return h('div', null, h('span', { class: cls.label }, 'Stream Deck'),
+      h('div', { class: 'flex items-center gap-2 text-sm' },
+        h('span', { class: slots.length ? 'text-zinc-200' : 'text-zinc-500' },
+          slots.length ? slots.map(deck.slotLabel).join(' · ') : 'Not on a key'),
+        button(slots.length ? 'Change' : 'Put on a key…', 'ghost', {
+          class: 'h-7 px-2 ml-auto',
+          onclick: () => select({ kind: 'deck', slot: slots.length ? slots[0] : null, assign: b.id }),
+        })));
+  }
+
+  function deckForm(s) {
+    const keys = deck.deckKeys(draft.config);
+    const assignBtn = s.assign ? locateButton(s.assign) : null;
+    const cellPx = 72;
+
+    const cells = keys.map((bid, slot) => {
+      const loc = bid ? locateButton(bid) : null;
+      const cell = h('button', {
+        type: 'button',
+        class: `deck-cell relative aspect-square rounded-md cursor-pointer ${loc ? '' : 'border border-dashed border-zinc-700 hover:border-zinc-400'} ${s.slot === slot ? 'is-selected' : ''}`,
+        style: `grid-column: ${(slot % deck.DECK_COLS) + 1}; grid-row: ${Math.floor(slot / deck.DECK_COLS) + 1}`,
+        title: `${deck.slotLabel(slot)}${loc ? ` — ${loc.b.label}` : ' — empty'}${onMk2(slot) ? '' : ' (XL only)'}`,
+        draggable: loc ? 'true' : 'false',
+        dataset: { slot },
+        onclick: () => {
+          if (assignBtn) { setDeckKey(slot, assignBtn.b.id); select({ kind: 'deck', slot }); return; }
+          select({ kind: 'deck', slot });
+        },
+      });
+      if (loc) {
+        const c = h('canvas', { width: cellPx, height: cellPx, class: 'absolute inset-0 w-full h-full rounded-md' });
+        deck.drawKey(c, { btn: loc.b, live: false });
+        cell.append(c);
+      }
+      return cell;
+    });
+    const mk2 = h('div', {
+      class: 'pointer-events-none rounded-lg ring-2 ring-sky-500/60 -m-1',
+      style: `grid-column: 1 / span ${deck.MK2_COLS}; grid-row: 1 / span ${deck.MK2_ROWS}`,
+    });
+    const grid = h('div', {
+      class: 'grid gap-1',
+      style: `grid-template-columns: repeat(${deck.DECK_COLS}, minmax(0, 1fr))`,
+    }, mk2, cells);
+
+    // Drop on-canvas buttons onto keys; drag keys onto other keys to swap.
+    let fromSlot = null;
+    grid.addEventListener('dragstart', (e) => {
+      const c = e.target.closest('[data-slot]');
+      if (!c) return;
+      fromSlot = Number(c.dataset.slot);
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(fromSlot));
+    });
+    grid.addEventListener('dragend', () => { fromSlot = null; });
+    grid.addEventListener('dragover', (e) => {
+      const c = e.target.closest('[data-slot]');
+      if (!c || (fromSlot === null && !(drag && drag.kind === 'button'))) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+    });
+    grid.addEventListener('drop', (e) => {
+      const c = e.target.closest('[data-slot]');
+      if (!c) return;
+      e.preventDefault();
+      const to = Number(c.dataset.slot);
+      if (fromSlot !== null) {
+        const ks = deck.deckKeys(draft.config);
+        [ks[to], ks[fromSlot]] = [ks[fromSlot], ks[to]];
+        draft.config.streamdeck = { ...(draft.config.streamdeck || {}), keys: ks };
+        fromSlot = null;
+        changed();
+        select({ kind: 'deck', slot: to });
+      } else if (drag && drag.kind === 'button') {
+        const bid = drag.bid;
+        drag = null;
+        setDeckKey(to, bid);
+        select({ kind: 'deck', slot: to });
+      }
+    });
+
+    // Selected key: choose its button.
+    let detail = null;
+    if (s.slot !== null && s.slot !== undefined) {
+      const current = keys[s.slot];
+      const sel = h('select', {
+        class: cls.input,
+        onchange: (e) => { setDeckKey(s.slot, e.target.value || null); renderDrawer(); },
+      },
+      h('option', { value: '', selected: !current }, '— Empty —'),
+      groups().map((g) => h('optgroup', { label: g.title || 'Untitled group' },
+        g.buttons.map((b) => h('option', { value: b.id, selected: b.id === current }, b.label.replace(/\n/g, ' '))))));
+      detail = section(`${deck.slotLabel(s.slot)}${onMk2(s.slot) ? '' : ' · XL only'}`,
+        field('Button', sel),
+        h('div', { class: 'flex gap-2' },
+          current ? button('Edit button', 'secondary', { onclick: () => select({ kind: 'button', bid: current }) }) : null,
+          current ? button('Clear key', 'ghost', { onclick: () => { setDeckKey(s.slot, null); renderDrawer(); } }) : null));
+    }
+
+    const why = deck.deckSupport();
+    const connectBtn = why ? null : deck.deckButton(`${cls.btn} ${cls.secondary}`);
+    if (connectBtn) drawerCleanup = connectBtn.cleanup;
+
+    return panel('Stream Deck',
+      assignBtn ? h('p', { class: 'rounded-md bg-blue-950 ring-1 ring-blue-800 text-blue-100 text-sm px-3 py-2' },
+        `Click a key to put “${assignBtn.b.label}” on it.`) : null,
+      h('p', { class: 'text-xs text-zinc-500' },
+        'Click a key to choose its button, or drag a button from the layout onto a key. Drag keys to swap them. ',
+        'The outlined corner is what a 15-key Stream Deck MK.2 shows; the full grid is the 32-key XL.'),
+      grid,
+      detail,
+      section('Preview on a device',
+        why ? h('p', { class: 'text-xs text-amber-300' }, why) : connectBtn,
+        h('p', { class: 'text-xs text-zinc-500' },
+          'A connected deck shows this layout live while you edit; press a key to select it here. Quit the Elgato Stream Deck app first.')));
   }
 
   // ---- Group ------------------------------------------------------------------------
@@ -612,7 +755,8 @@ export default async function editor(root, { id }, ctx) {
         h('div', null, h('span', { class: cls.label }, 'Keyboard shortcut'),
           h('div', { class: 'flex gap-2' }, keyInput,
             button('Clear', 'ghost', { onclick: () => { b.key = ''; keyInput.value = ''; keyMsg.textContent = 'Shortcut cleared.'; changed(); } })),
-          keyMsg)),
+          keyMsg),
+        deckLine(b)),
       section('Tally',
         field('Light up when', tallySel, tallyHint), tallyArgWrap),
       section('',
@@ -814,7 +958,7 @@ export default async function editor(root, { id }, ctx) {
     let extra = {};
     if (isExport(data)) {
       groupsIn = data.sport.config.groups || [];
-      extra = { video: data.sport.config.video, status: data.sport.config.status };
+      extra = { video: data.sport.config.video, status: data.sport.config.status, streamdeck: data.sport.config.streamdeck };
     } else if (isLegacy(data)) {
       groupsIn = convertLegacy(data);
     } else {
@@ -826,6 +970,7 @@ export default async function editor(root, { id }, ctx) {
     draft.config.groups = clone(groupsIn);
     if (extra.video) draft.config.video = videoPct(extra.video);
     if (Array.isArray(extra.status)) draft.config.status = extra.status;
+    draft.config.streamdeck = extra.streamdeck ? clone(extra.streamdeck) : { keys: [] }; // old keys point at replaced buttons
     changed();
     select(null);
   }
@@ -836,6 +981,17 @@ export default async function editor(root, { id }, ctx) {
   }
 
   // ---- Go -----------------------------------------------------------------------------------
+  // Stream Deck preview: draft layout (no tally); pressing a key selects it in the panel.
+  ctx.onCleanup(deck.use({
+    keySpec: (slot) => {
+      const loc = locateButton(deck.deckKeys(draft.config)[slot]);
+      if (!loc) return null;
+      const editing = selection && selection.kind === 'deck' && selection.slot === slot;
+      return { btn: loc.b, live: false, press: editing ? 'pending' : null };
+    },
+    onPress: (slot) => select({ kind: 'deck', slot }),
+  }));
+  ctx.onCleanup(() => { if (drawerCleanup) drawerCleanup(); });
   changed();
   renderDrawer();
   loadInputs();
