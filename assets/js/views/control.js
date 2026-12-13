@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { h, toast, cls } from '../ui.js';
 import { buttonClass, STATUS_TYPES } from '../theme.js';
 import { indexState, isLive, overlayChannels, statusValue } from '../tally.js';
-import { renderSurface, groupCard, groupBody, buttonEl, videoFrame, callUrl, normalizeKey, isEmbed, embedCard, isFaders, faderStrip, faderState } from '../surface.js';
+import { renderSurface, groupCard, groupBody, buttonEl, videoFrame, callUrl, normalizeKey, isEmbed, embedCard, isFaders, faderStrip, faderState, faderSyncs } from '../surface.js';
 import * as deck from '../streamdeck.js';
 
 const POLL_MS = 500;
@@ -89,11 +89,25 @@ export default async function control(root, { id }, ctx) {
     return (value) => { pending = value; schedule(); };
   }
 
+  // Levels vMix doesn't report (an input's bus sends): show the last value sent from this browser.
+  const lastKey = (f) => `vmixremote.fader.${id}.${f.id}`;
+  const loadLast = (f) => { try { return localStorage.getItem(lastKey(f)); } catch { return null; } };
+  const saveLast = (f, v) => { try { localStorage.setItem(lastKey(f), String(v)); } catch { /* storage unavailable */ } };
+
   function faderBank(g) {
     const strips = g.faders.map((f) => {
       const strip = faderStrip(f, g.size);
       const entry = { f, strip, holding: false, touchedAt: 0 };
-      entry.send = faderSender(entry);
+      const send = faderSender(entry);
+      if (faderSyncs(f)) {
+        entry.send = send;
+      } else {
+        entry.send = (v) => { saveLast(f, v); send(v); };
+        const last = loadLast(f);
+        strip.range.value = last !== null ? last : '100';
+        strip.value.textContent = last !== null ? last : '–';
+        strip.el.title = 'vMix doesn’t report this level, so the fader shows the last value sent from this browser.';
+      }
       const touched = () => { entry.touchedAt = Date.now(); };
       strip.range.addEventListener('pointerdown', () => { entry.holding = true; touched(); });
       const letGo = () => { if (entry.holding) { entry.holding = false; touched(); } };
@@ -233,6 +247,7 @@ export default async function control(root, { id }, ctx) {
 
     const now = Date.now();
     for (const entry of faders) {
+      if (!faderSyncs(entry.f)) continue;
       const st = faderState(entry.f, idx);
       const { el, range, value, muted } = entry.strip;
       el.classList.toggle('is-unknown', !st);

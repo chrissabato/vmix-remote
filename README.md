@@ -46,8 +46,10 @@ video to resume.
 - A group's buttons either **wrap to fit** or use **defined rows**: you choose each button's row, each row stays on one line, and buttons shrink on narrow screens. Use “+ Row” or drag buttons between rows.
 - *Add buttons from vMix inputs* on a group creates Preview, Cut or Overlay buttons in bulk.
 - **Audio faders** (in *Add group*) are upright volume faders for an input (`SetVolume`), the master
-  (`SetMasterVolume`) or bus A–G (`SetBusXVolume`), 0–100. They send while dragged (about 10 times a
-  second) and follow vMix's level and mute state. *Add faders from vMix inputs* creates them in bulk.
+  (`SetMasterVolume`), bus A–G (`SetBusXVolume`), or one input's send to a bus (`SetVolumeBusMixerX`,
+  Master or A–G), 0–100. They send while dragged (about 10 times a second) and follow vMix's level and
+  mute state — except input-to-bus sends, which vMix doesn't report, so those show the last value sent
+  from that browser. *Add faders from vMix inputs* creates them in bulk.
 - **Web page** (in *Add group*) embeds a page in an iframe, e.g. stats, a scoreboard or a second vMix Call.
   Choose 16:9, 4:3 or 1:1; below the video its width is Small/Medium/Large, beside it fills the column.
   Operators get reload and open-in-new-tab buttons. Camera/microphone access is off unless ticked.

@@ -137,9 +137,20 @@ export function embedCard(group) {
 // ---- Audio faders ----------------------------------------------------------------------
 export const isFaders = (group) => group.type === 'faders';
 export const FADER_BUSES = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+export const BUSMIX_BUSES = ['M', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
+const busName = (b) => (b === 'M' ? 'Master' : `Bus ${b}`);
 
-/** Default label: the input name, "Master" or "Bus A". */
-export const faderName = (f) => f.label || (f.target === 'master' ? 'Master' : f.target === 'bus' ? `Bus ${f.bus}` : (f.input || 'Input'));
+/** Default label: the input name, "Master", "Bus A" or "Cam 1 → Bus E". */
+export function faderName(f) {
+  if (f.label) return f.label;
+  if (f.target === 'master') return 'Master';
+  if (f.target === 'bus') return busName(f.bus);
+  if (f.target === 'busmix') return `${f.input || 'Input'} → ${busName(f.bus || 'M')}`;
+  return f.input || 'Input';
+}
+
+/** vMix reports these levels in its state; an input's bus sends (busmix) it doesn't. */
+export const faderSyncs = (f) => f.target !== 'busmix';
 
 /** vMix's current {volume, muted} for a fader, or null if vMix doesn't report it. */
 export function faderState(f, idx) {

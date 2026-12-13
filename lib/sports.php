@@ -8,8 +8,11 @@ const GROUP_ZONES = ['side', 'bottom'];
 const GROUP_SIZES = ['sm', 'md', 'lg'];
 const GROUP_LAYOUTS = ['wrap', 'rows'];
 const GROUP_TYPES = ['buttons', 'embed', 'faders']; // embed = a web page in an iframe; faders = audio volume faders
-const FADER_TARGETS = ['input', 'master', 'bus'];
+// input = SetVolume, master = SetMasterVolume, bus = SetBusXVolume,
+// busmix = one input's send to a bus (SetVolumeBusMixerX, X = M or A–G)
+const FADER_TARGETS = ['input', 'master', 'bus', 'busmix'];
 const FADER_BUSES = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+const BUSMIX_BUSES = ['M', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
 const EMBED_ASPECTS = ['16:9', '4:3', '1:1'];
 const MAX_ROWS = 50;
 // Video width as a percentage of the screen (beside the side groups).
@@ -355,8 +358,9 @@ function sanitize_fader(array $f, string $groupTitle): array
 {
     $label = str_param($f, 'label', 40);
     $target = pick($f, 'target', FADER_TARGETS, 'input');
-    $input = $target === 'input' ? str_param($f, 'input', 200) : '';
-    if ($target === 'input' && $input === '') {
+    $needsInput = $target === 'input' || $target === 'busmix';
+    $input = $needsInput ? str_param($f, 'input', 200) : '';
+    if ($needsInput && $input === '') {
         $where = $label !== '' ? "Fader \"$label\"" : ($groupTitle !== '' ? "A fader in \"$groupTitle\"" : 'A fader');
         throw new HttpError("$where needs an input");
     }
@@ -365,7 +369,7 @@ function sanitize_fader(array $f, string $groupTitle): array
         'label'  => $label,
         'target' => $target,
         'input'  => $input,
-        'bus'    => $target === 'bus' ? pick($f, 'bus', FADER_BUSES, 'A') : '',
+        'bus'    => $target === 'bus' ? pick($f, 'bus', FADER_BUSES, 'A') : ($target === 'busmix' ? pick($f, 'bus', BUSMIX_BUSES, 'M') : ''),
     ];
 }
 
@@ -390,6 +394,9 @@ function fader_params(array $f, int $value): array
     }
     if ($f['target'] === 'bus') {
         return ['function' => 'SetBus' . $f['bus'] . 'Volume', 'value' => (string) $value];
+    }
+    if ($f['target'] === 'busmix') {
+        return ['function' => 'SetVolumeBusMixer' . $f['bus'], 'input' => $f['input'], 'value' => (string) $value];
     }
     return ['function' => 'SetVolume', 'input' => $f['input'], 'value' => (string) $value];
 }

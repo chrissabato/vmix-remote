@@ -3,7 +3,7 @@
 import { api } from '../api.js';
 import { h, cls, button, field, toast, confirmDialog, openModal } from '../ui.js';
 import { COLORS, swatchClass, TALLY_TYPES, AUDIO_BUSES, STATUS_TYPES, VIDEO_MIN, VIDEO_MAX, videoPct } from '../theme.js';
-import { renderSurface, groupCard, buttonRow, buttonRows, rowsOf, usesRows, buttonEl, keyLabel, normalizeKey, isEmbed, embedBox, EMBED_ASPECTS, isFaders, faderStrip, faderName, FADER_BUSES } from '../surface.js';
+import { renderSurface, groupCard, buttonRow, buttonRows, rowsOf, usesRows, buttonEl, keyLabel, normalizeKey, isEmbed, embedBox, EMBED_ASPECTS, isFaders, faderStrip, faderName, FADER_BUSES, BUSMIX_BUSES } from '../surface.js';
 import { VMIX_FUNCTIONS, findFunction, suggestTally } from '../vmix-functions.js';
 import { exportSport, isExport, isLegacy, convertLegacy, downloadJson, pickJsonFile, newId } from '../import-export.js';
 import * as deck from '../streamdeck.js';
@@ -203,8 +203,9 @@ export default async function editor(root, { id }, ctx) {
         const strips = g.faders.map((f) => {
           const st = faderStrip(f, g.size, { disabled: true, tabindex: -1, style: 'pointer-events: none' });
           st.range.value = 70;
-          st.value.textContent = f.target === 'input' && !f.input ? 'no input' : '';
-          if (f.target === 'input' && !f.input) st.el.classList.add('is-error');
+          const noInput = (f.target === 'input' || f.target === 'busmix') && !f.input;
+          st.value.textContent = noInput ? 'no input' : '';
+          if (noInput) st.el.classList.add('is-error');
           st.el.classList.add('cursor-pointer');
           if (sel && sel.kind === 'fader' && sel.fid === f.id) st.el.classList.add('is-selected');
           st.el.title = 'Click to edit fader';
@@ -696,26 +697,34 @@ export default async function editor(root, { id }, ctx) {
     };
     const inputHint = h('span', { class: 'block mt-1 text-xs text-zinc-500' },
       inputs.length ? 'Pick from the list or type a title or number.' : `Inputs: ${inputsStatus}`);
+    const inputField = field('Input', textInput(f, 'input', { list: 'vmix-input-list', maxlength: 200, placeholder: 'e.g. Cam 1' }), inputHint);
     const target = f.target === 'master'
       ? h('p', { class: 'text-xs text-zinc-500' }, 'Sends SetMasterVolume.')
+      : f.target === 'busmix'
+        ? h('div', { class: 'space-y-3' }, inputField,
+          h('div', null, h('span', { class: cls.label }, 'Send to'),
+            segmented(BUSMIX_BUSES.map((b) => ({ id: b, label: b === 'M' ? 'Master' : b })), f.bus || 'M', (b) => { f.bus = b; changed(); renderDrawer(); }),
+            h('span', { class: 'block mt-1 text-xs text-zinc-500' },
+              `Sends SetVolumeBusMixer${f.bus || 'M'}: how much of this input goes to that bus. vMix doesn’t report this level, so the fader can’t follow changes made in vMix; it shows the last value sent from the operator’s browser.`)))
       : f.target === 'bus'
         ? h('div', null, h('span', { class: cls.label }, 'Bus'),
           segmented(FADER_BUSES.map((b) => ({ id: b, label: b })), f.bus || 'A', (b) => { f.bus = b; changed(); renderDrawer(); }),
           h('span', { class: 'block mt-1 text-xs text-zinc-500' }, `Sends SetBus${f.bus || 'A'}Volume.`))
-        : field('Input', textInput(f, 'input', { list: 'vmix-input-list', maxlength: 200, placeholder: 'e.g. Cam 1' }), inputHint);
+        : inputField;
 
     return panel(`Fader · ${g.title || 'Audio faders'}`,
       field('Label', textInput(f, 'label', { maxlength: 40, placeholder: faderName({ ...f, label: '' }) }), 'Leave blank to use the input or bus name.'),
       h('div', null, h('span', { class: cls.label }, 'Controls'),
-        segmented([{ id: 'input', label: 'Input volume' }, { id: 'master', label: 'Master' }, { id: 'bus', label: 'Bus' }], f.target,
+        segmented([{ id: 'input', label: 'Input' }, { id: 'busmix', label: 'Input → bus' }, { id: 'master', label: 'Master' }, { id: 'bus', label: 'Bus' }], f.target,
           (t) => {
             f.target = t;
-            if (t === 'bus' && !f.bus) f.bus = 'A';
+            if (t === 'bus' && !FADER_BUSES.includes(f.bus)) f.bus = 'A';
+            if (t === 'busmix' && !BUSMIX_BUSES.includes(f.bus)) f.bus = 'M';
             changed();
             renderDrawer();
           })),
       target,
-      h('p', { class: 'text-xs text-zinc-500' }, 'Operators drag it to set the level (0–100); it follows vMix when the level changes there.'),
+      f.target === 'busmix' ? null : h('p', { class: 'text-xs text-zinc-500' }, 'Operators drag it to set the level (0–100); it follows vMix when the level changes there.'),
       section('',
         h('div', { class: 'flex flex-wrap gap-2' },
           button('← Move left', 'ghost', { disabled: i === 0, onclick: () => move(-1) }),
@@ -1163,7 +1172,7 @@ export default async function editor(root, { id }, ctx) {
     if (!draft.name.trim()) return { sel: { kind: 'sport' }, msg: 'The sport config needs a name' };
     for (const g of groups()) {
       if (isFaders(g)) {
-        const bad = g.faders.find((f) => f.target === 'input' && !(f.input || '').trim());
+        const bad = g.faders.find((f) => (f.target === 'input' || f.target === 'busmix') && !(f.input || '').trim());
         if (bad) return { sel: { kind: 'fader', fid: bad.id }, msg: `${bad.label ? `Fader “${bad.label}”` : 'A fader'} needs an input` };
         continue;
       }
