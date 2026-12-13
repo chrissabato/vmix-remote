@@ -5,7 +5,8 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
 #app { height: 100vh; height: 100dvh; }
 
 /* ---- Control surface layout ----------------------------------------------
-   Desktop: [video | side groups] on top, bottom groups across the full width.
+   Desktop: video with the bottom groups under it (same width); side groups in a
+   full-height column on the right.
    Without video, or on narrow screens, everything flows in one column. */
 .surface {
   display: grid;
@@ -43,7 +44,9 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
   .surface.has-video {
     /* --video-w is the sport config's percentage; side groups always keep at least 14rem. */
     grid-template-columns: minmax(0, min(var(--video-w, 52%), calc(100% - 14rem - 0.75rem))) minmax(14rem, 1fr);
-    grid-template-areas: "video side" "bottom bottom";
+    grid-template-areas: "video side" "bottom side";
+    grid-template-rows: auto 1fr; /* a tall side column adds space below the bottom groups, not under the video */
+    min-height: 100%;
   }
   .surface.has-video > .zone-video { grid-area: video; position: relative; }
   .surface.has-video .video-resize { display: flex; }

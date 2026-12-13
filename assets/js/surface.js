@@ -1,5 +1,5 @@
 // Layout shared by the live control surface and the editor:
-// [video | side groups] on top, bottom groups below.
+// [video | side groups], bottom groups under the video; side groups run the full height.
 
 import { h } from './ui.js';
 import { buttonClass, videoPct } from './theme.js';
