@@ -45,6 +45,10 @@ video to resume.
 - Drag the handle on the video's right edge to set its width (25–80% of the screen), or focus it and use the arrow keys.
 - A group's buttons either **wrap to fit** or use **defined rows**: you choose each button's row, each row stays on one line, and buttons shrink on narrow screens. Use “+ Row” or drag buttons between rows.
 - *Add buttons from vMix inputs* on a group creates Preview, Cut or Overlay buttons in bulk.
+- **Web page** (in *Add group*) embeds a page in an iframe, e.g. stats, a scoreboard or a second vMix Call.
+  Choose 16:9, 4:3 or 1:1; below the video its width is Small/Medium/Large, beside it fills the column.
+  Operators get reload and open-in-new-tab buttons. Camera/microphone access is off unless ticked.
+  Use https:// addresses (browsers block http:// pages on an HTTPS site), and note some sites refuse to be embedded.
 - **Test in vMix** runs the button's function immediately, using the saved vMix address.
 - **Import…** accepts an exported sport config or the old `baseball/buttons.json`.
 - **Export** downloads a backup.

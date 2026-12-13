@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { h, toast, cls } from '../ui.js';
 import { buttonClass, STATUS_TYPES } from '../theme.js';
 import { indexState, isLive, overlayChannels, statusValue } from '../tally.js';
-import { renderSurface, groupCard, groupBody, buttonEl, videoFrame, callUrl, normalizeKey } from '../surface.js';
+import { renderSurface, groupCard, groupBody, buttonEl, videoFrame, callUrl, normalizeKey, isEmbed, embedCard } from '../surface.js';
 import * as deck from '../streamdeck.js';
 
 const POLL_MS = 500;
@@ -53,7 +53,7 @@ export default async function control(root, { id }, ctx) {
   const entries = new Map(); // button id -> { btn, el, size, live, badge }
   const keyMap = new Map();
 
-  const groupNode = (g) => groupCard(g, {
+  const groupNode = (g) => (isEmbed(g) ? embedCard(g) : groupCard(g, {
     body: groupBody(g, (btn) => {
       const el = buttonEl(btn, g.size);
       const entry = { btn, el, size: g.size, live: false, badge: '' };
@@ -67,17 +67,16 @@ export default async function control(root, { id }, ctx) {
       el.addEventListener('click', (e) => { if (e.detail === 0) press(entry); }); // keyboard-activated
       return el;
     }),
-  });
+  }));
 
   const src = callUrl(sport, ctx.user.username);
   const video = src ? videoFrame(src) : null;
-  const iframe = video ? video.querySelector('iframe') : null;
   const surface = renderSurface(sport, video, groupNode);
 
   const banner = h('div', { class: 'hidden mx-3 mt-3 rounded-lg bg-red-950 ring-1 ring-red-700 text-red-100 px-3 py-2 text-sm', role: 'alert' });
   const focusHint = h('div', {
     class: 'hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 rounded-full bg-amber-400 text-zinc-950 text-sm font-medium px-4 py-1.5 shadow-lg',
-  }, 'Keyboard shortcuts paused while the video has focus — click anywhere outside it');
+  }, 'Keyboard shortcuts paused while the video or an embedded page has focus — click anywhere outside it');
 
   if (!sport.config.groups.length) {
     surface.append(h('p', { class: 'text-zinc-500 text-sm p-2' },
@@ -132,7 +131,7 @@ export default async function control(root, { id }, ctx) {
   };
   document.addEventListener('keydown', onKey);
   const onBlur = () => setTimeout(() => {
-    if (iframe && document.activeElement === iframe) focusHint.classList.remove('hidden');
+    if (document.activeElement && document.activeElement.tagName === 'IFRAME') focusHint.classList.remove('hidden');
   }, 0);
   const onFocus = () => focusHint.classList.add('hidden');
   window.addEventListener('blur', onBlur);

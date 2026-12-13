@@ -99,6 +99,41 @@ export function buttonEl(btn, size, props = {}) {
     }));
 }
 
+export const isEmbed = (group) => group.type === 'embed';
+export const EMBED_ASPECTS = [{ id: '16:9', label: '16:9' }, { id: '4:3', label: '4:3' }, { id: '1:1', label: '1:1' }];
+const ASPECT_CSS = { '16:9': '16 / 9', '4:3': '4 / 3', '1:1': '1 / 1' };
+
+/** Box with the embed's aspect ratio; `inner` fills it. */
+export function embedBox(group, inner) {
+  return h('div', {
+    class: 'relative w-full bg-black rounded-lg overflow-hidden ring-1 ring-zinc-800',
+    style: `aspect-ratio: ${ASPECT_CSS[group.aspect] || ASPECT_CSS['16:9']}`,
+  }, inner);
+}
+
+/** Live embedded page for the control surface: title bar with reload / open in new tab. */
+export function embedCard(group) {
+  const frame = h('iframe', {
+    src: group.url,
+    allow: group.allow_media ? 'camera; microphone; autoplay; fullscreen; display-capture' : 'autoplay; fullscreen',
+    allowfullscreen: true,
+    referrerpolicy: 'no-referrer',
+    loading: 'lazy',
+    class: 'absolute inset-0 w-full h-full border-0',
+    title: group.title || 'Embedded page',
+  });
+  const tool = 'inline-flex items-center justify-center size-6 rounded text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer text-sm';
+  const bar = h('div', { class: 'flex items-center gap-1 mb-2 -mt-0.5 px-0.5 min-h-6' },
+    group.title ? h('h2', { class: 'text-[11px] font-semibold uppercase tracking-wider text-zinc-400 truncate' }, group.title) : null,
+    h('span', { class: 'flex-1' }),
+    h('button', {
+      type: 'button', class: tool, title: 'Reload', 'aria-label': 'Reload',
+      onclick: () => { frame.src = group.url; },
+    }, '↻'),
+    h('a', { href: group.url, target: '_blank', rel: 'noopener noreferrer', class: tool, title: 'Open in new tab', 'aria-label': 'Open in new tab' }, '↗'));
+  return groupCard(group, { header: bar, body: embedBox(group, frame), attrs: { dataset: { gid: group.id, embed: group.size || 'md' } } });
+}
+
 export function videoFrame(src) {
   return h('div', { class: 'relative aspect-video bg-black rounded-lg overflow-hidden ring-1 ring-zinc-800' },
     h('iframe', {

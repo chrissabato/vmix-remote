@@ -26,6 +26,11 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
 .zone > .group-card { flex: 0 1 auto; max-width: 100%; }
 .zone:empty { display: none; }
 
+/* Embedded pages: width from the group's size (below the video); full column width beside it. */
+.group-card[data-embed] { width: 32rem; }
+.group-card[data-embed="sm"] { width: 20rem; }
+.group-card[data-embed="lg"] { width: 44rem; }
+
 /* Groups with defined rows: each row stays on one line; when space runs out,
    buttons shrink (below their usual minimum width) instead of wrapping. */
 .zone > .group-card { min-width: 0; }
@@ -44,6 +49,7 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
   .surface.has-video .video-resize { display: flex; }
   .surface.has-video .video-resize-label { display: block; }
   .surface.has-video > .zone-side { grid-area: side; flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+  .surface.has-video > .zone-side > .group-card[data-embed] { width: auto; }
   .surface.has-video > .zone-bottom { grid-area: bottom; }
   .surface.has-video > .zone-side:empty { display: flex; }
 }

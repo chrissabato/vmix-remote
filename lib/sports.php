@@ -7,6 +7,8 @@ const STATUS_TYPES = ['api', 'recording', 'streaming', 'external', 'multicorder'
 const GROUP_ZONES = ['side', 'bottom'];
 const GROUP_SIZES = ['sm', 'md', 'lg'];
 const GROUP_LAYOUTS = ['wrap', 'rows'];
+const GROUP_TYPES = ['buttons', 'embed']; // embed = a web page in an iframe
+const EMBED_ASPECTS = ['16:9', '4:3', '1:1'];
 const MAX_ROWS = 50;
 // Video width as a percentage of the screen (beside the side groups).
 const VIDEO_MIN = 25;
@@ -159,6 +161,30 @@ function sanitize_sport_config($cfg): array
         }
         $seenIds[$gid] = true;
         $title = str_param($g, 'title', 40);
+        $type = pick($g, 'type', GROUP_TYPES, 'buttons');
+
+        if ($type === 'embed') {
+            $url = str_param($g, 'url', 2000);
+            $label = $title !== '' ? "\"$title\"" : 'An embedded page';
+            if ($url === '') {
+                throw new HttpError("$label needs a URL");
+            }
+            if (!valid_embed_url($url)) {
+                throw new HttpError("$label: URL must start with https:// or http://");
+            }
+            $out['groups'][] = [
+                'id'          => $gid,
+                'type'        => 'embed',
+                'title'       => $title,
+                'zone'        => pick($g, 'zone', GROUP_ZONES, 'bottom'),
+                'size'        => pick($g, 'size', GROUP_SIZES, 'md'),
+                'url'         => $url,
+                'aspect'      => pick($g, 'aspect', EMBED_ASPECTS, '16:9'),
+                'allow_media' => !empty($g['allow_media']),
+                'buttons'     => [],
+            ];
+            continue;
+        }
 
         $buttons = $g['buttons'] ?? [];
         if (!is_array($buttons) || count($buttons) > 100) {
@@ -187,6 +213,7 @@ function sanitize_sport_config($cfg): array
 
         $out['groups'][] = [
             'id'      => $gid,
+            'type'    => 'buttons',
             'title'   => $title,
             'zone'    => pick($g, 'zone', GROUP_ZONES, 'bottom'),
             'size'    => pick($g, 'size', GROUP_SIZES, 'md'),
@@ -207,6 +234,16 @@ function sanitize_sport_config($cfg): array
     }
     $out['streamdeck'] = ['keys' => $keys];
     return $out;
+}
+
+/** Only plain web addresses can be embedded (no javascript:, data:, file: …). */
+function valid_embed_url(string $url): bool
+{
+    if (!preg_match('#^https?://#i', $url) || filter_var($url, FILTER_VALIDATE_URL) === false) {
+        return false;
+    }
+    $host = parse_url($url, PHP_URL_HOST);
+    return is_string($host) && $host !== '';
 }
 
 /** Orders buttons by row (stable) and renumbers rows 0..n-1 with no gaps. */

@@ -3,7 +3,7 @@
 import { api } from '../api.js';
 import { h, cls, button, field, toast, confirmDialog, openModal } from '../ui.js';
 import { COLORS, swatchClass, TALLY_TYPES, AUDIO_BUSES, STATUS_TYPES, VIDEO_MIN, VIDEO_MAX, videoPct } from '../theme.js';
-import { renderSurface, groupCard, buttonRow, buttonRows, rowsOf, usesRows, buttonEl, keyLabel, normalizeKey } from '../surface.js';
+import { renderSurface, groupCard, buttonRow, buttonRows, rowsOf, usesRows, buttonEl, keyLabel, normalizeKey, isEmbed, embedBox, EMBED_ASPECTS } from '../surface.js';
 import { VMIX_FUNCTIONS, findFunction, suggestTally } from '../vmix-functions.js';
 import { exportSport, isExport, isLegacy, convertLegacy, downloadJson, pickJsonFile, newId } from '../import-export.js';
 import * as deck from '../streamdeck.js';
@@ -20,6 +20,11 @@ function makeButton(p = {}) {
 
 const GROUP_TEMPLATES = [
   { id: 'empty', label: 'Empty group', make: () => ({ title: 'New group', size: 'md', buttons: [] }) },
+  {
+    id: 'embed', label: 'Web page (iframe) — stats, scoreboard, a second call…', make: () => ({
+      type: 'embed', title: '', size: 'md', url: '', aspect: '16:9', allow_media: false, buttons: [],
+    }),
+  },
   {
     id: 'transitions', label: 'Transitions (Cut, Fade, FTB)', make: () => ({
       title: 'Transitions', size: 'lg', buttons: [
@@ -169,8 +174,23 @@ export default async function editor(root, { id }, ctx) {
         onclick: () => select({ kind: 'group', gid: g.id }),
       },
       h('span', { class: 'text-zinc-500 cursor-grab select-none leading-none' }, '⠿'),
-      h('span', { class: `text-[11px] font-semibold uppercase tracking-wider ${g.title ? 'text-zinc-300' : 'text-zinc-600 italic'}` }, g.title || 'Untitled group'),
-      h('span', { class: 'ml-auto text-[10px] text-zinc-600 uppercase' }, usesRows(g) ? `${g.size} · rows` : g.size));
+      h('span', { class: `text-[11px] font-semibold uppercase tracking-wider ${g.title ? 'text-zinc-300' : 'text-zinc-600 italic'}` }, g.title || (isEmbed(g) ? 'Web page' : 'Untitled group')),
+      h('span', { class: 'ml-auto text-[10px] text-zinc-600 uppercase' }, isEmbed(g) ? `web page · ${g.aspect} · ${g.size}` : usesRows(g) ? `${g.size} · rows` : g.size));
+
+      if (isEmbed(g)) {
+        // Placeholder instead of the live page, so it doesn't reload on every edit.
+        let host = '';
+        try { host = g.url ? new URL(g.url).host : ''; } catch { host = ''; }
+        const ph = h('div', {
+          class: 'absolute inset-0 flex flex-col items-center justify-center gap-1 text-sm text-center p-3 cursor-pointer bg-zinc-900 border border-dashed border-zinc-700 rounded-lg hover:border-zinc-500',
+          onclick: () => select({ kind: 'group', gid: g.id }),
+        },
+        h('span', { class: 'font-medium text-zinc-400' }, 'Embedded web page'),
+        h('span', { class: g.url && host ? 'text-zinc-500 break-all' : 'text-red-300' }, host || (g.url ? 'Invalid URL' : 'No URL set')));
+        const card = groupCard(g, { header, body: embedBox(g, ph), attrs: { dataset: { gid: g.id, embed: g.size || 'md' } } });
+        if (sel && sel.kind === 'group' && sel.gid === g.id) card.classList.add('is-selected');
+        return card;
+      }
 
       const btnEl = (b) => {
         const el = buttonEl(b, g.size, { draggable: 'true', title: b.function || 'No function set' });
@@ -493,7 +513,7 @@ export default async function editor(root, { id }, ctx) {
         onchange: (e) => { setDeckKey(s.slot, e.target.value || null); renderDrawer(); },
       },
       h('option', { value: '', selected: !current }, '— Empty —'),
-      groups().map((g) => h('optgroup', { label: g.title || 'Untitled group' },
+      groups().filter((g) => !isEmbed(g)).map((g) => h('optgroup', { label: g.title || 'Untitled group' },
         g.buttons.map((b) => h('option', { value: b.id, selected: b.id === current }, b.label.replace(/\n/g, ' '))))));
       detail = section(`${deck.slotLabel(s.slot)}${onMk2(s.slot) ? '' : ' · XL only'}`,
         field('Button', sel),
@@ -521,7 +541,56 @@ export default async function editor(root, { id }, ctx) {
   }
 
   // ---- Group ------------------------------------------------------------------------
+  function embedForm(g) {
+    const insecure = /^http:\/\//i.test(g.url || '') && location.protocol === 'https:';
+    return panel('Web page',
+      field('Title', textInput(g, 'title', { maxlength: 40, placeholder: 'e.g. Stats' }), 'Leave blank to hide the title. Operators always get reload and open-in-new-tab buttons.'),
+      field('URL', textInput(g, 'url', { type: 'url', maxlength: 2000, placeholder: 'https://…' }, () => { renderDrawerSoon(); }),
+        insecure
+          ? h('span', { class: 'text-amber-300' }, 'This site is on HTTPS, so browsers will block an http:// page. Use an https:// address.')
+          : 'Some sites refuse to be embedded (they send X-Frame-Options or a frame-ancestors policy) and will show blank or an error — try it on the control page.'),
+      h('div', null, h('span', { class: cls.label }, 'Placement'),
+        segmented([{ id: 'side', label: 'Beside video' }, { id: 'bottom', label: 'Below video' }], g.zone,
+          (z) => { g.zone = z; changed(); renderDrawer(); })),
+      h('div', null, h('span', { class: cls.label }, 'Shape'),
+        segmented(EMBED_ASPECTS, g.aspect || '16:9', (a) => { g.aspect = a; changed(); renderDrawer(); })),
+      h('div', null, h('span', { class: cls.label }, 'Width below the video'),
+        segmented([{ id: 'sm', label: 'Small' }, { id: 'md', label: 'Medium' }, { id: 'lg', label: 'Large' }], g.size,
+          (z) => { g.size = z; changed(); renderDrawer(); }),
+        h('span', { class: 'block mt-1 text-xs text-zinc-500' }, 'Beside the video it always fills the column.')),
+      h('label', { class: 'flex items-start gap-2 text-sm cursor-pointer' },
+        h('input', {
+          type: 'checkbox', class: 'accent-blue-500 size-4 mt-0.5', checked: !!g.allow_media,
+          onchange: (e) => { g.allow_media = e.target.checked; changed(); },
+        }),
+        h('span', null, 'Allow camera, microphone and screen sharing',
+          h('span', { class: 'block text-xs text-zinc-500' }, 'Only for pages that need it, such as a second vMix Call.'))),
+      section('Danger zone',
+        button('Delete web page', 'danger', {
+          onclick: async () => {
+            if (!await confirmDialog(`Delete “${g.title || 'Web page'}”?`, { okLabel: 'Delete', danger: true })) return;
+            draft.config.groups = groups().filter((x) => x !== g);
+            changed();
+            select(null);
+          },
+        })));
+  }
+
+  // Re-render the drawer after typing stops (keeps the URL warning current without losing focus).
+  let drawerTimer = null;
+  function renderDrawerSoon() {
+    clearTimeout(drawerTimer);
+    drawerTimer = setTimeout(() => {
+      const active = document.activeElement;
+      const pos = active && active.selectionStart;
+      const wasUrl = active && active.type === 'url';
+      renderDrawer();
+      if (wasUrl) { const el = drawer.querySelector('input[type=url]'); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { /* ignore */ } } }
+    }, 600);
+  }
+
   function groupForm(g) {
+    if (isEmbed(g)) return embedForm(g);
     const bulk = h('div', { class: 'space-y-2' });
     const renderBulk = () => {
       if (!inputs.length) {
@@ -825,6 +894,7 @@ export default async function editor(root, { id }, ctx) {
       const rowEl = t.closest('[data-row]');
       if (rowEl) return { el: rowEl, pos: 'into', gid: rowEl.closest('[data-gid]').dataset.gid, row: Number(rowEl.dataset.row) };
       const card = t.closest('[data-gid]');
+      if (card && card.dataset.embed) return null; // web pages hold no buttons
       return card ? { el: card, pos: 'into', gid: card.dataset.gid } : null;
     }
     const card = t.closest('[data-gid]');
@@ -902,6 +972,12 @@ export default async function editor(root, { id }, ctx) {
   function findProblem() {
     if (!draft.name.trim()) return { sel: { kind: 'sport' }, msg: 'The sport config needs a name' };
     for (const g of groups()) {
+      if (isEmbed(g)) {
+        const name = g.title ? `“${g.title}”` : 'An embedded web page';
+        if (!g.url || !g.url.trim()) return { sel: { kind: 'group', gid: g.id }, msg: `${name} needs a URL` };
+        if (!/^https?:\/\/[^/\s]+/i.test(g.url.trim())) return { sel: { kind: 'group', gid: g.id }, msg: `${name}: URL must start with https:// or http://` };
+        continue;
+      }
       for (const b of g.buttons) {
         if (!b.label.trim()) return { sel: { kind: 'button', bid: b.id }, msg: 'A button needs a label' };
         if (!FN_RE.test(b.function)) return { sel: { kind: 'button', bid: b.id }, msg: `“${b.label}” needs a valid vMix function` };
@@ -991,7 +1067,7 @@ export default async function editor(root, { id }, ctx) {
     },
     onPress: (slot) => select({ kind: 'deck', slot }),
   }));
-  ctx.onCleanup(() => { if (drawerCleanup) drawerCleanup(); });
+  ctx.onCleanup(() => { if (drawerCleanup) drawerCleanup(); clearTimeout(drawerTimer); });
   changed();
   renderDrawer();
   loadInputs();
