@@ -39,6 +39,10 @@ every 0.5 s. Program lights red, Preview green, overlays amber. Keyboard shortcu
 the corner of each button. They pause while the vMix Call video has focus; click outside the
 video to resume.
 
+**Lock video** (header, control page) puts a transparent cover over the vMix Call video so mouse
+movement doesn't bring up its call controls during a broadcast. Unlock it to click inside the call.
+It starts unlocked each time the page opens.
+
 **Editor** (Edit layout):
 - Click a button or group title to edit it in the side panel. Drag to rearrange.
 - Groups go **beside** the video or **below** it.

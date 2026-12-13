@@ -39,14 +39,35 @@ export default async function control(root, { id }, ctx) {
   const deckKeys = deck.deckKeys(sport.config);
   const deckSlots = new Map(); // button id -> [slots]
   deckKeys.forEach((bid, slot) => { if (bid) deckSlots.set(bid, [...(deckSlots.get(bid) || []), slot]); });
-  const deckBtn = deckSlots.size && 'hid' in navigator ? deck.deckButton(`${cls.btn} ${cls.ghost} h-7 px-2 ml-auto`) : null;
+  const deckBtn = deckSlots.size && 'hid' in navigator ? deck.deckButton(`${cls.btn} ${cls.ghost} h-7 px-2`) : null;
   if (deckBtn) ctx.onCleanup(deckBtn.cleanup);
+
+  // Video lock: a transparent cover over the vMix Call iframe so mouse movement never reaches it
+  // (otherwise its call controls pop up on hover). Starts unlocked on every visit.
+  const src = callUrl(sport, ctx.user.username);
+  let videoLocked = false;
+  let videoCover = null;
+  const lockBtn = src ? h('button', {
+    type: 'button', 'aria-pressed': 'false', class: `video-lock ${cls.btn} ${cls.ghost} h-7 px-2`,
+    onclick: () => setVideoLock(!videoLocked),
+  }) : null;
+  function setVideoLock(on) {
+    videoLocked = on;
+    if (videoCover) videoCover.classList.toggle('hidden', !on);
+    if (on && document.activeElement && document.activeElement.tagName === 'IFRAME') document.activeElement.blur(); // give keyboard shortcuts back
+    lockBtn.setAttribute('aria-pressed', String(on));
+    lockBtn.title = on ? 'The video ignores the mouse. Click to unlock it (e.g. to use the vMix Call controls).' : 'Lock the video so the mouse can’t bring up the vMix Call controls';
+    lockBtn.replaceChildren(on ? '🔒 Video locked' : '🔓 Lock video');
+  }
+  if (lockBtn) setVideoLock(false);
+  const headerExtras = [lockBtn, deckBtn].filter(Boolean);
+  if (headerExtras.length) headerExtras[0].classList.add('ml-auto');
 
   ctx.setHeader(
     h('span', { class: 'font-semibold truncate' }, sport.name),
     pillBox,
-    deckBtn,
-    ctx.user.role === 'admin' ? h('a', { href: `#/sport/${id}/edit`, class: `${cls.btn} ${cls.ghost} ${deckBtn ? '' : 'ml-auto'} h-7 px-2` }, 'Edit layout') : null,
+    ...headerExtras,
+    ctx.user.role === 'admin' ? h('a', { href: `#/sport/${id}/edit`, class: `${cls.btn} ${cls.ghost} ${headerExtras.length ? '' : 'ml-auto'} h-7 px-2` }, 'Edit layout') : null,
   );
 
   // ---- Surface ------------------------------------------------------------
@@ -184,8 +205,15 @@ export default async function control(root, { id }, ctx) {
     }),
   }));
 
-  const src = callUrl(sport, ctx.user.username);
   const video = src ? videoFrame(src) : null;
+  if (video) {
+    videoCover = h('div', {
+      class: 'hidden absolute inset-0 z-10 cursor-default',
+      title: 'Video locked — unlock it in the header to use the vMix Call controls',
+    }, h('span', { class: 'absolute top-2 left-2 rounded-md bg-zinc-950/80 text-amber-300 text-xs font-semibold px-2 py-0.5 pointer-events-none' }, '🔒 Locked'));
+    video.append(videoCover);
+    setVideoLock(videoLocked);
+  }
   const surface = renderSurface(sport, video, groupNode);
 
   const banner = h('div', { class: 'hidden mx-3 mt-3 rounded-lg bg-red-950 ring-1 ring-red-700 text-red-100 px-3 py-2 text-sm', role: 'alert' });
