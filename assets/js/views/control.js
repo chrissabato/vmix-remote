@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { h, toast, cls } from '../ui.js';
 import { buttonClass, STATUS_TYPES } from '../theme.js';
 import { indexState, isLive, overlayChannels, statusValue } from '../tally.js';
-import { renderSurface, groupCard, groupBody, buttonEl, videoFrame, callUrl, normalizeKey, isEmbed, embedCard } from '../surface.js';
+import { renderSurface, groupCard, groupBody, buttonEl, videoFrame, callUrl, normalizeKey, isEmbed, embedCard, isFaders, faderStrip, faderState } from '../surface.js';
 import * as deck from '../streamdeck.js';
 
 const POLL_MS = 500;
@@ -53,7 +53,66 @@ export default async function control(root, { id }, ctx) {
   const entries = new Map(); // button id -> { btn, el, size, live, badge }
   const keyMap = new Map();
 
-  const groupNode = (g) => (isEmbed(g) ? embedCard(g) : groupCard(g, {
+  // ---- Faders ------------------------------------------------------------------
+  const faders = []; // { f, strip, holding, touchedAt, send }
+  const FADER_SEND_MS = 100;
+  const FADER_QUIET_MS = 1500; // after the operator lets go, ignore vMix's (older) value this long
+  let faderToastAt = 0;
+
+  function faderSender(entry) {
+    let pending = null;
+    let inflight = false;
+    let last = 0;
+    let timer = null;
+    const flush = async () => {
+      if (inflight || pending === null) return;
+      const value = pending;
+      pending = null;
+      inflight = true;
+      last = Date.now();
+      try {
+        await api.post('api/vmix.php', { sport: Number(id), fader: entry.f.id, value }, { timeout: 5000 });
+        entry.strip.el.classList.remove('is-error');
+      } catch (e) {
+        entry.strip.el.classList.add('is-error');
+        if (Date.now() - faderToastAt > 3000) { faderToastAt = Date.now(); toast(`${entry.f.label || 'Fader'}: ${e.message}`, 'error'); }
+      } finally {
+        inflight = false;
+        if (pending !== null) schedule();
+      }
+    };
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(flush, Math.max(0, FADER_SEND_MS - (Date.now() - last)));
+    };
+    ctx.onCleanup(() => clearTimeout(timer));
+    return (value) => { pending = value; schedule(); };
+  }
+
+  function faderBank(g) {
+    const strips = g.faders.map((f) => {
+      const strip = faderStrip(f, g.size);
+      const entry = { f, strip, holding: false, touchedAt: 0 };
+      entry.send = faderSender(entry);
+      const touched = () => { entry.touchedAt = Date.now(); };
+      strip.range.addEventListener('pointerdown', () => { entry.holding = true; touched(); });
+      const letGo = () => { if (entry.holding) { entry.holding = false; touched(); } };
+      strip.range.addEventListener('pointerup', letGo);
+      strip.range.addEventListener('pointercancel', letGo);
+      strip.range.addEventListener('blur', letGo);
+      strip.range.addEventListener('input', () => {
+        touched();
+        strip.value.textContent = strip.range.value;
+        entry.send(Number(strip.range.value));
+      });
+      strip.range.addEventListener('change', () => { touched(); entry.send(Number(strip.range.value)); });
+      faders.push(entry);
+      return strip.el;
+    });
+    return groupCard(g, { body: h('div', { class: 'fader-bank' }, strips), attrs: { dataset: { gid: g.id, faders: '1' } } });
+  }
+
+  const groupNode = (g) => (isFaders(g) ? faderBank(g) : isEmbed(g) ? embedCard(g) : groupCard(g, {
     body: groupBody(g, (btn) => {
       const el = buttonEl(btn, g.size);
       const entry = { btn, el, size: g.size, live: false, badge: '' };
@@ -170,6 +229,20 @@ export default async function control(root, { id }, ctx) {
         b.textContent = badge;
         b.classList.toggle('hidden', !badge);
       }
+    }
+
+    const now = Date.now();
+    for (const entry of faders) {
+      const st = faderState(entry.f, idx);
+      const { el, range, value, muted } = entry.strip;
+      el.classList.toggle('is-unknown', !st);
+      el.classList.toggle('is-muted', !!(st && st.muted));
+      muted.classList.toggle('invisible', !(st && st.muted));
+      el.title = st ? '' : (online ? 'vMix doesn’t report this level — check the input name' : 'vMix offline');
+      if (!st || entry.holding || now - entry.touchedAt < FADER_QUIET_MS) continue;
+      const v = Math.round(st.volume);
+      if (String(v) !== range.value) range.value = String(v);
+      value.textContent = String(v);
     }
 
     for (const [sid, el] of pills) {

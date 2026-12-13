@@ -7,7 +7,9 @@ const STATUS_TYPES = ['api', 'recording', 'streaming', 'external', 'multicorder'
 const GROUP_ZONES = ['side', 'bottom'];
 const GROUP_SIZES = ['sm', 'md', 'lg'];
 const GROUP_LAYOUTS = ['wrap', 'rows'];
-const GROUP_TYPES = ['buttons', 'embed']; // embed = a web page in an iframe
+const GROUP_TYPES = ['buttons', 'embed', 'faders']; // embed = a web page in an iframe; faders = audio volume faders
+const FADER_TARGETS = ['input', 'master', 'bus'];
+const FADER_BUSES = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
 const EMBED_ASPECTS = ['16:9', '4:3', '1:1'];
 const MAX_ROWS = 50;
 // Video width as a percentage of the screen (beside the side groups).
@@ -187,6 +189,35 @@ function sanitize_sport_config($cfg): array
             continue;
         }
 
+        if ($type === 'faders') {
+            $fadersIn = $g['faders'] ?? [];
+            if (!is_array($fadersIn) || count($fadersIn) > 32) {
+                throw new HttpError("Group \"$title\" has too many faders (max 32)");
+            }
+            $faders = [];
+            foreach (array_values($fadersIn) as $f) {
+                if (!is_array($f)) {
+                    throw new HttpError('Invalid fader');
+                }
+                $fader = sanitize_fader($f, $title);
+                while (isset($seenIds[$fader['id']])) {
+                    $fader['id'] = clean_id(null);
+                }
+                $seenIds[$fader['id']] = true;
+                $faders[] = $fader;
+            }
+            $out['groups'][] = [
+                'id'      => $gid,
+                'type'    => 'faders',
+                'title'   => $title,
+                'zone'    => pick($g, 'zone', GROUP_ZONES, 'bottom'),
+                'size'    => pick($g, 'size', GROUP_SIZES, 'md'),
+                'faders'  => $faders,
+                'buttons' => [],
+            ];
+            continue;
+        }
+
         $buttons = $g['buttons'] ?? [];
         if (!is_array($buttons) || count($buttons) > 100) {
             throw new HttpError("Group \"$title\" has too many buttons (max 100)");
@@ -318,6 +349,49 @@ function sanitize_button(array $b, string $groupTitle): array
         'row'      => max(0, min(MAX_ROWS - 1, (int) ($b['row'] ?? 0))),
         'tally'    => ['type' => $tallyType, 'arg' => $tallyArg],
     ];
+}
+
+function sanitize_fader(array $f, string $groupTitle): array
+{
+    $label = str_param($f, 'label', 40);
+    $target = pick($f, 'target', FADER_TARGETS, 'input');
+    $input = $target === 'input' ? str_param($f, 'input', 200) : '';
+    if ($target === 'input' && $input === '') {
+        $where = $label !== '' ? "Fader \"$label\"" : ($groupTitle !== '' ? "A fader in \"$groupTitle\"" : 'A fader');
+        throw new HttpError("$where needs an input");
+    }
+    return [
+        'id'     => clean_id($f['id'] ?? null),
+        'label'  => $label,
+        'target' => $target,
+        'input'  => $input,
+        'bus'    => $target === 'bus' ? pick($f, 'bus', FADER_BUSES, 'A') : '',
+    ];
+}
+
+function sport_find_fader(array $config, string $faderId): ?array
+{
+    foreach ($config['groups'] ?? [] as $g) {
+        foreach ($g['faders'] ?? [] as $f) {
+            if (($f['id'] ?? null) === $faderId) {
+                return $f;
+            }
+        }
+    }
+    return null;
+}
+
+/** vMix call for setting a fader to $value (0–100). */
+function fader_params(array $f, int $value): array
+{
+    $value = max(0, min(100, $value));
+    if ($f['target'] === 'master') {
+        return ['function' => 'SetMasterVolume', 'value' => (string) $value];
+    }
+    if ($f['target'] === 'bus') {
+        return ['function' => 'SetBus' . $f['bus'] . 'Volume', 'value' => (string) $value];
+    }
+    return ['function' => 'SetVolume', 'input' => $f['input'], 'value' => (string) $value];
 }
 
 function sport_find_button(array $config, string $buttonId): ?array

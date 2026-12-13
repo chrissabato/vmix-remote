@@ -103,6 +103,7 @@ function vmix_state(string $host, int $port): array
                 'type'        => (string) $a['type'],
                 'state'       => (string) $a['state'],
                 'muted'       => isset($a['muted']) ? vmix_attr_bool($a, 'muted') : null,
+                'volume'      => isset($a['volume']) ? round((float) $a['volume'], 1) : null,
                 'audiobusses' => $buses,
             ];
             if (strcasecmp($item['type'], 'Replay') === 0 && isset($in->replay)) {
@@ -113,6 +114,23 @@ function vmix_state(string $host, int $port): array
                 ];
             }
             $inputs[] = $item;
+        }
+    }
+
+    // Master and bus levels: M, A–G => {volume 0–100, muted}
+    $audio = new stdClass();
+    if (isset($xml->audio)) {
+        foreach ($xml->audio->children() as $node) {
+            $name = $node->getName();
+            $id = $name === 'master' ? 'M' : (preg_match('/^bus([A-G])$/', $name, $m) ? $m[1] : null);
+            if ($id === null) {
+                continue;
+            }
+            $a = $node->attributes();
+            $audio->$id = [
+                'volume' => isset($a['volume']) ? round((float) $a['volume'], 1) : null,
+                'muted'  => vmix_attr_bool($a, 'muted'),
+            ];
         }
     }
 
@@ -139,6 +157,7 @@ function vmix_state(string $host, int $port): array
         'playlist'    => vmix_bool($xml->playList),
         'overlays'    => $overlays,
         'replay'      => $replay,
+        'audio'       => $audio,
         'inputs'      => $inputs,
     ];
 }

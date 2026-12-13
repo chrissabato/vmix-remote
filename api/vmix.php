@@ -1,4 +1,5 @@
 <?php
+// POST {sport, fader, value}: set a saved fader's volume, 0–100 (any logged-in user).
 // POST {sport, button}: run a saved button (any logged-in user): a vMix function or a web request (GET).
 // POST {sport, function, input, value, duration, mix} or {sport, action: "http", url}:
 //   run an unsaved button (admin only; editor "Test").
@@ -14,6 +15,20 @@ api_handle(function () {
     session_write_close();
 
     $row = sport_find(int_param($in, 'sport'));
+
+    if (isset($in['fader'])) {
+        $config = json_decode($row['config'], true) ?: [];
+        $fader = sport_find_fader($config, str_param($in, 'fader', 24));
+        if (!$fader) {
+            throw new HttpError('Fader not found — the config may have changed. Reload the page.', 404);
+        }
+        if ($row['vmix_host'] === '') {
+            throw new HttpError('No vMix address set for this sport config');
+        }
+        $result = vmix_call($row['vmix_host'], (int) $row['vmix_port'], fader_params($fader, int_param($in, 'value')));
+        json_out($result, $result['ok'] ? 200 : 502);
+        return;
+    }
 
     if (isset($in['button'])) {
         $config = json_decode($row['config'], true) ?: [];

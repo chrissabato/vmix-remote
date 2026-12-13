@@ -134,6 +134,39 @@ export function embedCard(group) {
   return groupCard(group, { header: bar, body: embedBox(group, frame), attrs: { dataset: { gid: group.id, embed: group.size || 'md' } } });
 }
 
+// ---- Audio faders ----------------------------------------------------------------------
+export const isFaders = (group) => group.type === 'faders';
+export const FADER_BUSES = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+
+/** Default label: the input name, "Master" or "Bus A". */
+export const faderName = (f) => f.label || (f.target === 'master' ? 'Master' : f.target === 'bus' ? `Bus ${f.bus}` : (f.input || 'Input'));
+
+/** vMix's current {volume, muted} for a fader, or null if vMix doesn't report it. */
+export function faderState(f, idx) {
+  const s = idx.state;
+  if (!s || !s.online) return null;
+  if (f.target === 'master') return (s.audio && s.audio.M) || null;
+  if (f.target === 'bus') return (s.audio && s.audio[f.bus]) || null;
+  const inp = idx.find(f.input);
+  return inp && inp.volume !== null && inp.volume !== undefined ? { volume: inp.volume, muted: !!inp.muted } : null;
+}
+
+/** One upright fader: name on top, slider, value underneath. */
+export function faderStrip(f, size, props = {}) {
+  const range = h('input', {
+    type: 'range', min: 0, max: 100, step: 1, value: 0,
+    class: 'fader-range', 'aria-label': `${faderName(f)} volume`,
+    ...props,
+  });
+  const value = h('span', { class: 'fader-value' }, '–');
+  const muted = h('span', { class: 'fader-muted invisible' }, 'MUTED'); // keeps its space so strips line up
+  const el = h('div', { class: 'fader-strip', dataset: { fid: f.id, size: size || 'md' } },
+    h('span', { class: 'fader-label', title: faderName(f) }, faderName(f)),
+    h('div', { class: 'fader-track' }, range),
+    value, muted);
+  return { el, range, value, muted };
+}
+
 export function videoFrame(src) {
   return h('div', { class: 'relative aspect-video bg-black rounded-lg overflow-hidden ring-1 ring-zinc-800' },
     h('iframe', {

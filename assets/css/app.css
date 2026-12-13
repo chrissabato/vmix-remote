@@ -57,6 +57,47 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
   .surface.has-video > .zone-side:empty { display: flex; }
 }
 
+/* ---- Audio faders --------------------------------------------------------------
+   Upright range inputs (writing-mode: vertical-lr; direction: rtl puts 0 at the bottom). */
+.fader-bank { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
+.fader-strip {
+  --fader-h: 12rem;
+  display: flex; flex-direction: column; align-items: center; gap: 0.375rem;
+  width: 4.5rem; padding: 0.5rem 0.25rem 0.375rem; border-radius: 0.5rem;
+  background: rgb(39 39 42 / 0.6); box-shadow: inset 0 0 0 1px rgb(63 63 70);
+}
+.fader-strip[data-size="sm"] { --fader-h: 8rem; }
+.fader-strip[data-size="lg"] { --fader-h: 17rem; }
+.fader-label {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: rgb(212 212 216);
+}
+.fader-track { height: var(--fader-h); display: flex; justify-content: center; }
+.fader-range {
+  writing-mode: vertical-lr; direction: rtl;
+  -webkit-appearance: none; appearance: none; background: transparent;
+  height: 100%; width: 3rem; margin: 0; cursor: pointer; touch-action: none;
+}
+.fader-range::-webkit-slider-runnable-track { width: 6px; height: 100%; margin: 0 auto; border-radius: 3px; background: rgb(24 24 27); box-shadow: inset 0 0 0 1px rgb(82 82 91); }
+.fader-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 2.75rem; height: 1.4rem; margin-left: calc(-1.375rem + 3px);
+  border-radius: 4px; background: linear-gradient(rgb(244 244 245), rgb(161 161 170));
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.6), inset 0 -2px 0 rgb(113 113 122), inset 0 0 0 1px rgb(113 113 122);
+}
+.fader-range::-moz-range-track { width: 6px; border-radius: 3px; background: rgb(24 24 27); box-shadow: inset 0 0 0 1px rgb(82 82 91); }
+.fader-range::-moz-range-thumb {
+  width: 2.75rem; height: 1.4rem; border: 0; border-radius: 4px;
+  background: linear-gradient(rgb(244 244 245), rgb(161 161 170)); box-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
+}
+.fader-range:focus-visible { outline: 2px solid rgb(96 165 250); outline-offset: 2px; border-radius: 4px; }
+.fader-range:disabled { cursor: default; }
+.fader-value { font-size: 12px; font-weight: 600; color: rgb(228 228 231); min-height: 1rem; }
+.fader-muted { font-size: 9px; font-weight: 700; letter-spacing: 0.05em; color: #fff; background: rgb(220 38 38); border-radius: 3px; padding: 0 4px; }
+.fader-strip.is-muted .fader-value { color: rgb(248 113 113); }
+.fader-strip.is-unknown .fader-value { color: rgb(113 113 122); }
+.fader-strip.is-error { box-shadow: inset 0 0 0 2px rgb(248 113 113); }
+
 /* ---- Button press feedback ------------------------------------------------- */
 .vbtn[data-press="pending"] { outline: 2px solid rgb(255 255 255 / 0.9); outline-offset: 2px; }
 .vbtn[data-press="ok"] { outline: 2px solid rgb(74 222 128); outline-offset: 2px; }

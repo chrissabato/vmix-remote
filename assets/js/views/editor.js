@@ -3,7 +3,7 @@
 import { api } from '../api.js';
 import { h, cls, button, field, toast, confirmDialog, openModal } from '../ui.js';
 import { COLORS, swatchClass, TALLY_TYPES, AUDIO_BUSES, STATUS_TYPES, VIDEO_MIN, VIDEO_MAX, videoPct } from '../theme.js';
-import { renderSurface, groupCard, buttonRow, buttonRows, rowsOf, usesRows, buttonEl, keyLabel, normalizeKey, isEmbed, embedBox, EMBED_ASPECTS } from '../surface.js';
+import { renderSurface, groupCard, buttonRow, buttonRows, rowsOf, usesRows, buttonEl, keyLabel, normalizeKey, isEmbed, embedBox, EMBED_ASPECTS, isFaders, faderStrip, faderName, FADER_BUSES } from '../surface.js';
 import { VMIX_FUNCTIONS, findFunction, suggestTally } from '../vmix-functions.js';
 import { exportSport, isExport, isLegacy, convertLegacy, downloadJson, pickJsonFile, newId } from '../import-export.js';
 import * as deck from '../streamdeck.js';
@@ -28,6 +28,12 @@ function makeButton(p = {}) {
 
 const GROUP_TEMPLATES = [
   { id: 'empty', label: 'Empty group', make: () => ({ title: 'New group', size: 'md', buttons: [] }) },
+  {
+    id: 'faders', label: 'Audio faders (input, master and bus volume)', make: () => ({
+      type: 'faders', title: 'Audio', size: 'md', buttons: [],
+      faders: [{ id: newId(), label: '', target: 'master', input: '', bus: '' }],
+    }),
+  },
   {
     id: 'embed', label: 'Web page (iframe) — stats, scoreboard, a second call…', make: () => ({
       type: 'embed', title: '', size: 'md', url: '', aspect: '16:9', allow_media: false, buttons: [],
@@ -79,7 +85,7 @@ export default async function editor(root, { id }, ctx) {
 
   let draft = clone(saved);
   let savedSnap = snap(draft);
-  let selection = null; // {kind:'sport'} | {kind:'group', gid} | {kind:'button', bid} | {kind:'deck', slot, assign}
+  let selection = null; // {kind:'sport'} | {kind:'group', gid} | {kind:'button', bid} | {kind:'fader', fid} | {kind:'deck', slot, assign}
   let drawerCleanup = null;
   let saving = false;
   let inputs = [];
@@ -102,6 +108,14 @@ export default async function editor(root, { id }, ctx) {
         b.row = n;
       }
     }
+  }
+
+  function locateFader(fid) {
+    for (const g of groups()) {
+      const i = (g.faders || []).findIndex((f) => f.id === fid);
+      if (i >= 0) return { g, i, f: g.faders[i] };
+    }
+    return null;
   }
 
   function locateButton(bid) {
@@ -183,7 +197,29 @@ export default async function editor(root, { id }, ctx) {
       },
       h('span', { class: 'text-zinc-500 cursor-grab select-none leading-none' }, '⠿'),
       h('span', { class: `text-[11px] font-semibold uppercase tracking-wider ${g.title ? 'text-zinc-300' : 'text-zinc-600 italic'}` }, g.title || (isEmbed(g) ? 'Web page' : 'Untitled group')),
-      h('span', { class: 'ml-auto text-[10px] text-zinc-600 uppercase' }, isEmbed(g) ? `web page · ${g.aspect} · ${g.size}` : usesRows(g) ? `${g.size} · rows` : g.size));
+      h('span', { class: 'ml-auto text-[10px] text-zinc-600 uppercase' }, isFaders(g) ? `faders · ${g.size}` : isEmbed(g) ? `web page · ${g.aspect} · ${g.size}` : usesRows(g) ? `${g.size} · rows` : g.size));
+
+      if (isFaders(g)) {
+        const strips = g.faders.map((f) => {
+          const st = faderStrip(f, g.size, { disabled: true, tabindex: -1, style: 'pointer-events: none' });
+          st.range.value = 70;
+          st.value.textContent = f.target === 'input' && !f.input ? 'no input' : '';
+          if (f.target === 'input' && !f.input) st.el.classList.add('is-error');
+          st.el.classList.add('cursor-pointer');
+          if (sel && sel.kind === 'fader' && sel.fid === f.id) st.el.classList.add('is-selected');
+          st.el.title = 'Click to edit fader';
+          st.el.addEventListener('click', () => select({ kind: 'fader', fid: f.id }));
+          return st.el;
+        });
+        strips.push(h('button', {
+          type: 'button', title: 'Add fader',
+          class: 'self-stretch w-12 rounded-lg border border-dashed border-zinc-700 text-zinc-500 hover:text-zinc-200 hover:border-zinc-400 cursor-pointer text-lg',
+          onclick: () => addFader(g),
+        }, '+'));
+        const card = groupCard(g, { header, body: h('div', { class: 'fader-bank' }, strips), attrs: { dataset: { gid: g.id, faders: '1' } } });
+        if (sel && sel.kind === 'group' && sel.gid === g.id) card.classList.add('is-selected');
+        return card;
+      }
 
       if (isEmbed(g)) {
         // Placeholder instead of the live page, so it doesn't reload on every edit.
@@ -331,6 +367,7 @@ export default async function editor(root, { id }, ctx) {
     let body;
     if (s && s.kind === 'sport') body = sportForm();
     else if (s && s.kind === 'deck') body = deckForm(s);
+    else if (s && s.kind === 'fader' && locateFader(s.fid)) { const { g, f } = locateFader(s.fid); body = faderForm(g, f); }
     else if (s && s.kind === 'group' && findGroup(s.gid)) body = groupForm(findGroup(s.gid));
     else if (s && s.kind === 'button' && locateButton(s.bid)) { const { g, b } = locateButton(s.bid); body = buttonForm(g, b); }
     else {
@@ -584,6 +621,115 @@ export default async function editor(root, { id }, ctx) {
         })));
   }
 
+  // ---- Audio faders -----------------------------------------------------------------
+  function addFader(g, props = {}) {
+    const f = { id: newId(), label: '', target: 'input', input: '', bus: '', ...props };
+    g.faders.push(f);
+    changed();
+    if (!props.input) select({ kind: 'fader', fid: f.id });
+    return f;
+  }
+
+  function faderGroupForm(g) {
+    const bulk = h('div', { class: 'space-y-2' });
+    const renderBulk = () => {
+      if (!inputs.length) {
+        bulk.replaceChildren(
+          h('p', { class: 'text-xs text-zinc-500' }, `Inputs: ${inputsStatus}`),
+          button('Load inputs from vMix', 'secondary', { onclick: loadInputs }));
+        return;
+      }
+      const have = new Set(g.faders.filter((f) => f.target === 'input').map((f) => f.input.toLowerCase()));
+      const checks = inputs.map((inp) => h('label', { class: 'flex items-center gap-2 py-1 text-sm cursor-pointer' },
+        h('input', { type: 'checkbox', class: 'accent-blue-500 size-4', value: inp.number, disabled: have.has(inp.title.toLowerCase()) }),
+        h('span', { class: 'truncate' }, `${inp.number}. ${inp.title}`),
+        h('span', { class: 'ml-auto text-xs text-zinc-500' }, have.has(inp.title.toLowerCase()) ? 'has fader' : inp.type)));
+      bulk.replaceChildren(
+        h('div', { class: 'max-h-56 overflow-y-auto rounded-md ring-1 ring-inset ring-zinc-800 px-2 py-1' }, checks),
+        button('Add faders for selected inputs', 'secondary', {
+          onclick: () => {
+            const chosen = checks.map((c) => c.querySelector('input')).filter((c) => c.checked).map((c) => inputs.find((i) => String(i.number) === c.value));
+            if (!chosen.length) { toast('Tick at least one input'); return; }
+            for (const inp of chosen) {
+              g.faders.push({ id: newId(), label: (inp.shortTitle || inp.title).slice(0, 40), target: 'input', input: inp.title, bus: '' });
+            }
+            changed();
+            toast(`Added ${chosen.length} fader${chosen.length > 1 ? 's' : ''}`, 'success');
+            renderDrawer();
+          },
+        }));
+    };
+    renderBulk();
+    onInputsChanged = renderBulk;
+
+    return panel('Audio faders',
+      field('Title', textInput(g, 'title', { maxlength: 40, placeholder: 'e.g. Audio' }), 'Leave blank to hide the title.'),
+      h('div', null, h('span', { class: cls.label }, 'Placement'),
+        segmented([{ id: 'side', label: 'Beside video' }, { id: 'bottom', label: 'Below video' }], g.zone,
+          (z) => { g.zone = z; changed(); renderDrawer(); })),
+      h('div', null, h('span', { class: cls.label }, 'Fader height'),
+        segmented([{ id: 'sm', label: 'Short' }, { id: 'md', label: 'Medium' }, { id: 'lg', label: 'Tall' }], g.size,
+          (z) => { g.size = z; changed(); renderDrawer(); })),
+      h('div', { class: 'flex gap-2' },
+        button('Add fader', 'secondary', { onclick: () => addFader(g) }),
+        button('Add master', 'ghost', { onclick: () => addFader(g, { target: 'master' }) })),
+      section('Add faders from vMix inputs', bulk),
+      section('Danger zone',
+        button('Delete group', 'danger', {
+          onclick: async () => {
+            if (g.faders.length && !await confirmDialog(`Delete “${g.title || 'Audio faders'}” and its ${g.faders.length} fader(s)?`, { okLabel: 'Delete', danger: true })) return;
+            draft.config.groups = groups().filter((x) => x !== g);
+            changed();
+            select(null);
+          },
+        })));
+  }
+
+  function faderForm(g, f) {
+    const i = g.faders.indexOf(f);
+    const move = (d) => {
+      const j = i + d;
+      if (j < 0 || j >= g.faders.length) return;
+      [g.faders[i], g.faders[j]] = [g.faders[j], g.faders[i]];
+      changed();
+      renderDrawer();
+    };
+    const inputHint = h('span', { class: 'block mt-1 text-xs text-zinc-500' },
+      inputs.length ? 'Pick from the list or type a title or number.' : `Inputs: ${inputsStatus}`);
+    const target = f.target === 'master'
+      ? h('p', { class: 'text-xs text-zinc-500' }, 'Sends SetMasterVolume.')
+      : f.target === 'bus'
+        ? h('div', null, h('span', { class: cls.label }, 'Bus'),
+          segmented(FADER_BUSES.map((b) => ({ id: b, label: b })), f.bus || 'A', (b) => { f.bus = b; changed(); renderDrawer(); }),
+          h('span', { class: 'block mt-1 text-xs text-zinc-500' }, `Sends SetBus${f.bus || 'A'}Volume.`))
+        : field('Input', textInput(f, 'input', { list: 'vmix-input-list', maxlength: 200, placeholder: 'e.g. Cam 1' }), inputHint);
+
+    return panel(`Fader · ${g.title || 'Audio faders'}`,
+      field('Label', textInput(f, 'label', { maxlength: 40, placeholder: faderName({ ...f, label: '' }) }), 'Leave blank to use the input or bus name.'),
+      h('div', null, h('span', { class: cls.label }, 'Controls'),
+        segmented([{ id: 'input', label: 'Input volume' }, { id: 'master', label: 'Master' }, { id: 'bus', label: 'Bus' }], f.target,
+          (t) => {
+            f.target = t;
+            if (t === 'bus' && !f.bus) f.bus = 'A';
+            changed();
+            renderDrawer();
+          })),
+      target,
+      h('p', { class: 'text-xs text-zinc-500' }, 'Operators drag it to set the level (0–100); it follows vMix when the level changes there.'),
+      section('',
+        h('div', { class: 'flex flex-wrap gap-2' },
+          button('← Move left', 'ghost', { disabled: i === 0, onclick: () => move(-1) }),
+          button('Move right →', 'ghost', { disabled: i === g.faders.length - 1, onclick: () => move(1) }),
+          button('Delete fader', 'danger', {
+            class: 'ml-auto',
+            onclick: () => {
+              g.faders.splice(i, 1);
+              changed();
+              select({ kind: 'group', gid: g.id });
+            },
+          }))));
+  }
+
   // Re-render the drawer after typing stops (keeps the URL warning current without losing focus).
   let drawerTimer = null;
   function renderDrawerSoon() {
@@ -599,6 +745,7 @@ export default async function editor(root, { id }, ctx) {
 
   function groupForm(g) {
     if (isEmbed(g)) return embedForm(g);
+    if (isFaders(g)) return faderGroupForm(g);
     const bulk = h('div', { class: 'space-y-2' });
     const renderBulk = () => {
       if (!inputs.length) {
@@ -937,7 +1084,7 @@ export default async function editor(root, { id }, ctx) {
       const rowEl = t.closest('[data-row]');
       if (rowEl) return { el: rowEl, pos: 'into', gid: rowEl.closest('[data-gid]').dataset.gid, row: Number(rowEl.dataset.row) };
       const card = t.closest('[data-gid]');
-      if (card && card.dataset.embed) return null; // web pages hold no buttons
+      if (card && (card.dataset.embed || card.dataset.faders)) return null; // web pages and fader groups hold no buttons
       return card ? { el: card, pos: 'into', gid: card.dataset.gid } : null;
     }
     const card = t.closest('[data-gid]');
@@ -1015,6 +1162,11 @@ export default async function editor(root, { id }, ctx) {
   function findProblem() {
     if (!draft.name.trim()) return { sel: { kind: 'sport' }, msg: 'The sport config needs a name' };
     for (const g of groups()) {
+      if (isFaders(g)) {
+        const bad = g.faders.find((f) => f.target === 'input' && !(f.input || '').trim());
+        if (bad) return { sel: { kind: 'fader', fid: bad.id }, msg: `${bad.label ? `Fader “${bad.label}”` : 'A fader'} needs an input` };
+        continue;
+      }
       if (isEmbed(g)) {
         const name = g.title ? `“${g.title}”` : 'An embedded web page';
         if (!g.url || !g.url.trim()) return { sel: { kind: 'group', gid: g.id }, msg: `${name} needs a URL` };
