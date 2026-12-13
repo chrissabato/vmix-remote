@@ -63,6 +63,32 @@ export function buttonRow(group, buttons) {
   return h('div', { class: 'flex flex-wrap gap-2', dataset: { gidButtons: group.id } }, buttons);
 }
 
+export const usesRows = (group) => group.layout === 'rows';
+
+/** Splits a group's buttons into its defined rows, in row order. */
+export function rowsOf(group) {
+  const rows = new Map();
+  for (const b of group.buttons) {
+    const r = b.row || 0;
+    if (!rows.has(r)) rows.set(r, []);
+    rows.get(r).push(b);
+  }
+  return [...rows.keys()].sort((a, b) => a - b).map((r) => rows.get(r));
+}
+
+/** Rows layout: each row stays on one line and its buttons shrink to fit. `rows` is an array of element arrays. */
+export function buttonRows(group, rows, extra = []) {
+  return h('div', { class: 'btn-rows', dataset: { gidButtons: group.id } },
+    rows.map((els, i) => h('div', { class: 'btn-row', dataset: { row: i } }, els)),
+    extra);
+}
+
+/** Group body for either layout; `makeEl(btn)` builds each button element. */
+export function groupBody(group, makeEl) {
+  if (!usesRows(group)) return buttonRow(group, group.buttons.map(makeEl));
+  return buttonRows(group, rowsOf(group).map((row) => row.map(makeEl)));
+}
+
 export function buttonEl(btn, size, props = {}) {
   return h('button', { type: 'button', class: buttonClass(btn, size, false), dataset: { bid: btn.id }, ...props },
     h('span', { class: `block whitespace-pre-line ${btn.key && size === 'sm' ? 'pr-2.5' : ''}` }, btn.label),

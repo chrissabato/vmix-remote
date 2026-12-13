@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { h, toast, cls } from '../ui.js';
 import { buttonClass, STATUS_TYPES } from '../theme.js';
 import { indexState, isLive, overlayChannels, statusValue } from '../tally.js';
-import { renderSurface, groupCard, buttonRow, buttonEl, videoFrame, callUrl, normalizeKey } from '../surface.js';
+import { renderSurface, groupCard, groupBody, buttonEl, videoFrame, callUrl, normalizeKey } from '../surface.js';
 
 const POLL_MS = 500;
 const POLL_HIDDEN_MS = 2000;
@@ -45,7 +45,7 @@ export default async function control(root, { id }, ctx) {
   const keyMap = new Map();
 
   const groupNode = (g) => groupCard(g, {
-    body: buttonRow(g, g.buttons.map((btn) => {
+    body: groupBody(g, (btn) => {
       const el = buttonEl(btn, g.size);
       const entry = { btn, el, size: g.size, live: false, badge: '' };
       entries.set(btn.id, entry);
@@ -57,7 +57,7 @@ export default async function control(root, { id }, ctx) {
       });
       el.addEventListener('click', (e) => { if (e.detail === 0) press(entry); }); // keyboard-activated
       return el;
-    })),
+    }),
   });
 
   const src = callUrl(sport, ctx.user.username);

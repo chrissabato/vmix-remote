@@ -3,7 +3,7 @@
 import { api } from '../api.js';
 import { h, cls, button, field, toast, confirmDialog, openModal } from '../ui.js';
 import { COLORS, swatchClass, TALLY_TYPES, AUDIO_BUSES, STATUS_TYPES, VIDEO_SIZES } from '../theme.js';
-import { renderSurface, groupCard, buttonRow, buttonEl, keyLabel, normalizeKey } from '../surface.js';
+import { renderSurface, groupCard, buttonRow, buttonRows, rowsOf, usesRows, buttonEl, keyLabel, normalizeKey } from '../surface.js';
 import { VMIX_FUNCTIONS, findFunction, suggestTally } from '../vmix-functions.js';
 import { exportSport, isExport, isLegacy, convertLegacy, downloadJson, pickJsonFile, newId } from '../import-export.js';
 
@@ -13,7 +13,7 @@ const FN_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 function makeButton(p = {}) {
   return {
     id: newId(), label: 'Button', function: '', input: '', selected_name: '', value: '', duration: '', mix: '',
-    color: 'zinc', key: '', ...p, tally: { type: 'none', arg: '', ...(p.tally || {}) },
+    color: 'zinc', key: '', row: 0, ...p, tally: { type: 'none', arg: '', ...(p.tally || {}) },
   };
 }
 
@@ -74,6 +74,21 @@ export default async function editor(root, { id }, ctx) {
   const isDirty = () => snap(draft) !== savedSnap;
   const groups = () => draft.config.groups;
   const findGroup = (gid) => groups().find((g) => g.id === gid) || null;
+  const lastRow = (g) => g.buttons.reduce((m, b) => Math.max(m, b.row || 0), 0);
+
+  /** Keeps each group's buttons ordered by row, with rows numbered 0..n-1 (empty rows disappear). */
+  function normalizeRows() {
+    for (const g of groups()) {
+      g.buttons.sort((a, b) => (a.row || 0) - (b.row || 0));
+      let prev = null;
+      let n = -1;
+      for (const b of g.buttons) {
+        if ((b.row || 0) !== prev) { prev = b.row || 0; n++; }
+        b.row = n;
+      }
+    }
+  }
+
   function locateButton(bid) {
     for (const g of groups()) {
       const i = g.buttons.findIndex((b) => b.id === bid);
@@ -117,6 +132,7 @@ export default async function editor(root, { id }, ctx) {
     discardBtn.disabled = !dirty || saving;
   }
   function changed() {
+    normalizeRows();
     renderCanvas();
     updateChrome();
   }
@@ -144,22 +160,36 @@ export default async function editor(root, { id }, ctx) {
       },
       h('span', { class: 'text-zinc-500 cursor-grab select-none leading-none' }, '⠿'),
       h('span', { class: `text-[11px] font-semibold uppercase tracking-wider ${g.title ? 'text-zinc-300' : 'text-zinc-600 italic'}` }, g.title || 'Untitled group'),
-      h('span', { class: 'ml-auto text-[10px] text-zinc-600 uppercase' }, g.size));
+      h('span', { class: 'ml-auto text-[10px] text-zinc-600 uppercase' }, usesRows(g) ? `${g.size} · rows` : g.size));
 
-      const btns = g.buttons.map((b) => {
+      const btnEl = (b) => {
         const el = buttonEl(b, g.size, { draggable: 'true', title: b.function || 'No function set' });
         if (!b.function || !FN_RE.test(b.function) || !b.label) el.classList.add('needs-fix');
         if (sel && sel.kind === 'button' && sel.bid === b.id) el.classList.add('is-selected');
         el.addEventListener('click', () => select({ kind: 'button', bid: b.id }));
         return el;
-      });
-      btns.push(h('button', {
-        type: 'button', title: 'Add button',
+      };
+      const plus = (row) => h('button', {
+        type: 'button', title: row === undefined ? 'Add button' : `Add button to row ${row + 1}`,
         class: 'min-h-9 min-w-10 rounded-lg border border-dashed border-zinc-700 text-zinc-500 hover:text-zinc-200 hover:border-zinc-400 cursor-pointer text-lg',
-        onclick: () => addButton(g),
-      }, '+'));
+        onclick: () => addButton(g, row),
+      }, '+');
 
-      const card = groupCard(g, { header, body: buttonRow(g, btns) });
+      let body;
+      if (usesRows(g)) {
+        const rows = rowsOf(g).map((row, i) => [...row.map(btnEl), plus(i)]);
+        const next = rows.length;
+        if (!next) rows.push([plus(0)]);
+        body = buttonRows(g, rows, next ? h('button', {
+          type: 'button', title: 'Start a new row (or drop a button here)',
+          class: 'add-row self-start rounded-lg border border-dashed border-zinc-700 text-zinc-500 hover:text-zinc-200 hover:border-zinc-400 cursor-pointer text-xs px-3 py-1',
+          onclick: () => addButton(g, next),
+        }, '+ Row') : null);
+      } else {
+        body = buttonRow(g, [...g.buttons.map(btnEl), plus()]);
+      }
+
+      const card = groupCard(g, { header, body });
       if (sel && sel.kind === 'group' && sel.gid === g.id) card.classList.add('is-selected');
       return card;
     };
@@ -304,8 +334,10 @@ export default async function editor(root, { id }, ctx) {
             const preset = BULK_PRESETS[presetSel.value];
             const chosen = checks.map((c) => c.querySelector('input')).filter((c) => c.checked).map((c) => inputs.find((i) => String(i.number) === c.value));
             if (!chosen.length) { toast('Tick at least one input'); return; }
+            const row = usesRows(g) && g.buttons.length ? lastRow(g) + 1 : 0; // inputs get a row of their own
             for (const inp of chosen) {
               g.buttons.push(makeButton({
+                row,
                 label: (inp.shortTitle || inp.title).slice(0, 40), function: preset.fn, input: inp.title,
                 value: preset.value || '', color: preset.color, tally: preset.tally,
               }));
@@ -327,6 +359,12 @@ export default async function editor(root, { id }, ctx) {
       h('div', null, h('span', { class: cls.label }, 'Button size'),
         segmented([{ id: 'sm', label: 'Small' }, { id: 'md', label: 'Medium' }, { id: 'lg', label: 'Large' }], g.size,
           (z) => { g.size = z; changed(); renderDrawer(); })),
+      h('div', null, h('span', { class: cls.label }, 'Button layout'),
+        segmented([{ id: 'wrap', label: 'Wrap to fit' }, { id: 'rows', label: 'Defined rows' }], g.layout || 'wrap',
+          (z) => { g.layout = z; changed(); renderDrawer(); }),
+        h('span', { class: 'block mt-1 text-xs text-zinc-500' }, usesRows(g)
+          ? 'Each row stays on one line; buttons shrink on narrow screens. Use “+ Row” or drag buttons between rows.'
+          : 'Buttons flow left to right and wrap where space runs out.')),
       section('Add buttons from vMix inputs', bulk),
       section('Danger zone',
         button('Delete group', 'danger', {
@@ -359,9 +397,11 @@ export default async function editor(root, { id }, ctx) {
     });
   }
 
-  function addButton(g) {
-    const b = makeButton({ label: 'New', color: g.buttons.length ? g.buttons[g.buttons.length - 1].color : 'zinc' });
-    g.buttons.push(b);
+  function addButton(g, row = lastRow(g)) {
+    const inRow = g.buttons.filter((x) => (x.row || 0) === row);
+    const like = inRow[inRow.length - 1] || g.buttons[g.buttons.length - 1];
+    const b = makeButton({ label: 'New', color: like ? like.color : 'zinc', row });
+    g.buttons.push(b); // normalizeRows() moves it to the end of its row
     changed();
     select({ kind: 'button', bid: b.id });
     const label = drawer.querySelector('input');
@@ -570,6 +610,10 @@ export default async function editor(root, { id }, ctx) {
         return { el: be, pos: e.clientX < r.left + r.width / 2 ? 'before' : 'after', bid: be.dataset.bid };
       }
       if (be) return null;
+      const addRow = t.closest('.add-row');
+      if (addRow) return { el: addRow, pos: 'into', gid: addRow.closest('[data-gid]').dataset.gid, row: 'new' };
+      const rowEl = t.closest('[data-row]');
+      if (rowEl) return { el: rowEl, pos: 'into', gid: rowEl.closest('[data-gid]').dataset.gid, row: Number(rowEl.dataset.row) };
       const card = t.closest('[data-gid]');
       return card ? { el: card, pos: 'into', gid: card.dataset.gid } : null;
     }
@@ -616,9 +660,12 @@ export default async function editor(root, { id }, ctx) {
       const [moved] = src.g.buttons.splice(src.i, 1);
       if (target.bid) {
         const dst = locateButton(target.bid);
+        moved.row = dst.b.row || 0;
         dst.g.buttons.splice(target.pos === 'before' ? dst.i : dst.i + 1, 0, moved);
       } else {
-        findGroup(target.gid).buttons.push(moved);
+        const g = findGroup(target.gid);
+        moved.row = target.row === 'new' ? lastRow(g) + 1 : (target.row ?? lastRow(g));
+        g.buttons.push(moved); // normalizeRows() places it at the end of that row
       }
     } else {
       const list = groups();

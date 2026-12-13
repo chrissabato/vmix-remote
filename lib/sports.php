@@ -6,6 +6,8 @@ const TALLY_TYPES = ['none', 'program', 'preview', 'overlay', 'ftb', 'audiobus',
 const STATUS_TYPES = ['api', 'recording', 'streaming', 'external', 'multicorder', 'replay_recording', 'playlist', 'ftb'];
 const GROUP_ZONES = ['side', 'bottom'];
 const GROUP_SIZES = ['sm', 'md', 'lg'];
+const GROUP_LAYOUTS = ['wrap', 'rows'];
+const MAX_ROWS = 50;
 const VIDEO_SIZES = ['sm', 'md', 'lg'];
 const AUDIO_BUSES = ['M', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
 
@@ -160,14 +162,40 @@ function sanitize_sport_config($cfg): array
             }
             $cleanButtons[] = $btn;
         }
+        $cleanButtons = compact_rows($cleanButtons);
 
         $out['groups'][] = [
             'id'      => $gid,
             'title'   => $title,
             'zone'    => pick($g, 'zone', GROUP_ZONES, 'bottom'),
             'size'    => pick($g, 'size', GROUP_SIZES, 'md'),
+            'layout'  => pick($g, 'layout', GROUP_LAYOUTS, 'wrap'),
             'buttons' => $cleanButtons,
         ];
+    }
+    return $out;
+}
+
+/** Orders buttons by row (stable) and renumbers rows 0..n-1 with no gaps. */
+function compact_rows(array $buttons): array
+{
+    $keyed = [];
+    foreach ($buttons as $i => $b) {
+        $keyed[] = [$b['row'], $i, $b];
+    }
+    usort($keyed, function ($a, $b) {
+        return $a[0] <=> $b[0] ?: $a[1] <=> $b[1];
+    });
+    $out = [];
+    $last = null;
+    $n = -1;
+    foreach ($keyed as $k) {
+        if ($k[0] !== $last) {
+            $last = $k[0];
+            $n++;
+        }
+        $k[2]['row'] = $n;
+        $out[] = $k[2];
     }
     return $out;
 }
@@ -218,6 +246,7 @@ function sanitize_button(array $b, string $groupTitle): array
         'mix'      => $mix,
         'color'    => pick($b, 'color', BUTTON_COLORS, 'zinc'),
         'key'      => $key,
+        'row'      => max(0, min(MAX_ROWS - 1, (int) ($b['row'] ?? 0))),
         'tally'    => ['type' => $tallyType, 'arg' => $tallyArg],
     ];
 }
