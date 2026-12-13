@@ -171,11 +171,14 @@ export function faderStrip(f, size, props = {}) {
   });
   const value = h('span', { class: 'fader-value' }, '–');
   const muted = h('span', { class: 'fader-muted invisible' }, 'MUTED'); // keeps its space so strips line up
+  const duck = f.duck
+    ? h('button', { type: 'button', class: 'fader-duck', 'aria-pressed': 'false', title: `Duck to ${f.duck_level ?? 60}` }, 'Duck')
+    : null;
   const el = h('div', { class: 'fader-strip', dataset: { fid: f.id, size: size || 'md' } },
     h('span', { class: 'fader-label', title: faderName(f) }, faderName(f)),
     h('div', { class: 'fader-track' }, range),
-    value, muted);
-  return { el, range, value, muted };
+    value, muted, duck);
+  return { el, range, value, muted, duck };
 }
 
 export function videoFrame(src) {

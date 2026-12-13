@@ -94,10 +94,35 @@ export default async function control(root, { id }, ctx) {
   const loadLast = (f) => { try { return localStorage.getItem(lastKey(f)); } catch { return null; } };
   const saveLast = (f, v) => { try { localStorage.setItem(lastKey(f), String(v)); } catch { /* storage unavailable */ } };
 
+  // Duck: entry.ducked holds the level to return to (null = not ducked). Kept in localStorage
+  // so a reload while ducked can still restore the level.
+  const duckKey = (f) => `vmixremote.duck.${id}.${f.id}`;
+  const loadDuck = (f) => {
+    try { const v = localStorage.getItem(duckKey(f)); return v === null ? null : Number(v); } catch { return null; }
+  };
+  function showDuck(entry) {
+    const on = entry.ducked !== null;
+    entry.strip.duck.setAttribute('aria-pressed', String(on));
+    entry.strip.duck.title = on ? `Ducked — press to return to ${entry.ducked}` : `Duck to ${entry.f.duck_level ?? 60}`;
+  }
+  function setDuck(entry, level) {
+    entry.ducked = level;
+    try {
+      if (level === null) localStorage.removeItem(duckKey(entry.f)); else localStorage.setItem(duckKey(entry.f), String(level));
+    } catch { /* storage unavailable */ }
+    if (entry.strip.duck) showDuck(entry);
+  }
+  function setLevel(entry, v) {
+    entry.touchedAt = Date.now();
+    entry.strip.range.value = String(v);
+    entry.strip.value.textContent = String(v);
+    entry.send(v);
+  }
+
   function faderBank(g) {
     const strips = g.faders.map((f) => {
       const strip = faderStrip(f, g.size);
-      const entry = { f, strip, holding: false, touchedAt: 0 };
+      const entry = { f, strip, holding: false, touchedAt: 0, ducked: null };
       const send = faderSender(entry);
       if (faderSyncs(f)) {
         entry.send = send;
@@ -117,8 +142,25 @@ export default async function control(root, { id }, ctx) {
       strip.range.addEventListener('input', () => {
         touched();
         strip.value.textContent = strip.range.value;
+        if (entry.ducked !== null) setDuck(entry, null); // moving the fader cancels Duck
         entry.send(Number(strip.range.value));
       });
+      if (strip.duck) {
+        const saved = loadDuck(f);
+        entry.ducked = saved;
+        showDuck(entry);
+        strip.duck.addEventListener('click', () => {
+          if (entry.ducked === null) {
+            const current = Number(strip.range.value);
+            setDuck(entry, current);
+            setLevel(entry, Math.min(current, f.duck_level ?? 60)); // ducking never raises the level
+          } else {
+            const back = entry.ducked;
+            setDuck(entry, null);
+            setLevel(entry, back);
+          }
+        });
+      }
       strip.range.addEventListener('change', () => { touched(); entry.send(Number(strip.range.value)); });
       faders.push(entry);
       return strip.el;

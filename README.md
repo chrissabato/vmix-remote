@@ -49,7 +49,9 @@ video to resume.
   (`SetMasterVolume`), bus A–G (`SetBusXVolume`), or one input's send to a bus (`SetVolumeBusMixerX`,
   Master or A–G), 0–100. They send while dragged (about 10 times a second) and follow vMix's level and
   mute state — except input-to-bus sends, which vMix doesn't report, so those show the last value sent
-  from that browser. *Add faders from vMix inputs* creates them in bulk.
+  from that browser. *Add faders from vMix inputs* creates them in bulk. A fader can have a **Duck**
+  button (ticked per fader, level default 60): on, it drops the level to the duck level (never raising
+  it); off, it returns to where it was. Moving the fader cancels Duck.
 - **Web page** (in *Add group*) embeds a page in an iframe, e.g. stats, a scoreboard or a second vMix Call.
   Choose 16:9, 4:3 or 1:1; below the video its width is Small/Medium/Large, beside it fills the column.
   Operators get reload and open-in-new-tab buttons. Camera/microphone access is off unless ticked.

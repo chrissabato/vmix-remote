@@ -31,7 +31,7 @@ const GROUP_TEMPLATES = [
   {
     id: 'faders', label: 'Audio faders (input, master and bus volume)', make: () => ({
       type: 'faders', title: 'Audio', size: 'md', buttons: [],
-      faders: [{ id: newId(), label: '', target: 'master', input: '', bus: '' }],
+      faders: [{ id: newId(), label: '', target: 'master', input: '', bus: '', duck: false, duck_level: 60 }],
     }),
   },
   {
@@ -203,6 +203,7 @@ export default async function editor(root, { id }, ctx) {
         const strips = g.faders.map((f) => {
           const st = faderStrip(f, g.size, { disabled: true, tabindex: -1, style: 'pointer-events: none' });
           st.range.value = 70;
+          if (st.duck) { st.duck.tabIndex = -1; st.duck.style.pointerEvents = 'none'; }
           const noInput = (f.target === 'input' || f.target === 'busmix') && !f.input;
           st.value.textContent = noInput ? 'no input' : '';
           if (noInput) st.el.classList.add('is-error');
@@ -624,7 +625,7 @@ export default async function editor(root, { id }, ctx) {
 
   // ---- Audio faders -----------------------------------------------------------------
   function addFader(g, props = {}) {
-    const f = { id: newId(), label: '', target: 'input', input: '', bus: '', ...props };
+    const f = { id: newId(), label: '', target: 'input', input: '', bus: '', duck: false, duck_level: 60, ...props };
     g.faders.push(f);
     changed();
     if (!props.input) select({ kind: 'fader', fid: f.id });
@@ -652,7 +653,7 @@ export default async function editor(root, { id }, ctx) {
             const chosen = checks.map((c) => c.querySelector('input')).filter((c) => c.checked).map((c) => inputs.find((i) => String(i.number) === c.value));
             if (!chosen.length) { toast('Tick at least one input'); return; }
             for (const inp of chosen) {
-              g.faders.push({ id: newId(), label: (inp.shortTitle || inp.title).slice(0, 40), target: 'input', input: inp.title, bus: '' });
+              g.faders.push({ id: newId(), label: (inp.shortTitle || inp.title).slice(0, 40), target: 'input', input: inp.title, bus: '', duck: false, duck_level: 60 });
             }
             changed();
             toast(`Added ${chosen.length} fader${chosen.length > 1 ? 's' : ''}`, 'success');
@@ -725,6 +726,28 @@ export default async function editor(root, { id }, ctx) {
           })),
       target,
       f.target === 'busmix' ? null : h('p', { class: 'text-xs text-zinc-500' }, 'Operators drag it to set the level (0–100); it follows vMix when the level changes there.'),
+      section('Duck',
+        h('label', { class: 'flex items-start gap-2 text-sm cursor-pointer' },
+          h('input', {
+            type: 'checkbox', class: 'accent-blue-500 size-4 mt-0.5', checked: !!f.duck,
+            onchange: (e) => {
+              f.duck = e.target.checked;
+              if (f.duck_level === undefined || f.duck_level === null || f.duck_level === '') f.duck_level = 60;
+              changed();
+              renderDrawer();
+            },
+          }),
+          h('span', null, 'Duck button',
+            h('span', { class: 'block text-xs text-zinc-500' },
+              'Drops the level to the duck level while on, and returns it to where it was when turned off. Moving the fader cancels it. It never raises a level that is already lower.'))),
+        f.duck ? field('Duck level (0–100)', h('input', {
+          type: 'number', min: 0, max: 100, step: 1, class: `${cls.input} w-28`, value: f.duck_level ?? 60,
+          oninput: (e) => {
+            const n = Math.round(Number(e.target.value));
+            f.duck_level = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 60;
+            changed();
+          },
+        })) : null),
       section('',
         h('div', { class: 'flex flex-wrap gap-2' },
           button('← Move left', 'ghost', { disabled: i === 0, onclick: () => move(-1) }),

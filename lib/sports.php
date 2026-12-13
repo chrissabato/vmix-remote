@@ -370,6 +370,9 @@ function sanitize_fader(array $f, string $groupTitle): array
         'target' => $target,
         'input'  => $input,
         'bus'    => $target === 'bus' ? pick($f, 'bus', FADER_BUSES, 'A') : ($target === 'busmix' ? pick($f, 'bus', BUSMIX_BUSES, 'M') : ''),
+        // Duck button: drops the level to duck_level, and back again when turned off.
+        'duck'       => !empty($f['duck']),
+        'duck_level' => isset($f['duck_level']) && is_numeric($f['duck_level']) ? max(0, min(100, (int) $f['duck_level'])) : 60,
     ];
 }
 
