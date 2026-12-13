@@ -8,16 +8,32 @@ const GROUP_ZONES = ['side', 'bottom'];
 const GROUP_SIZES = ['sm', 'md', 'lg'];
 const GROUP_LAYOUTS = ['wrap', 'rows'];
 const MAX_ROWS = 50;
-const VIDEO_SIZES = ['sm', 'md', 'lg'];
+// Video width as a percentage of the screen (beside the side groups).
+const VIDEO_MIN = 25;
+const VIDEO_MAX = 80;
+const VIDEO_DEFAULT = 52;
+const VIDEO_LEGACY = ['sm' => 38, 'md' => 52, 'lg' => 66]; // old Small/Medium/Large presets
 const AUDIO_BUSES = ['M', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
 
 function default_sport_config(): array
 {
     return [
-        'video'  => 'md',
+        'video'  => VIDEO_DEFAULT,
         'status' => ['api', 'recording', 'streaming', 'replay_recording'],
         'groups' => [],
     ];
+}
+
+/** Video width percentage from a stored value: a number, or an old sm/md/lg preset. */
+function video_pct($v): int
+{
+    if (is_string($v) && isset(VIDEO_LEGACY[$v])) {
+        return VIDEO_LEGACY[$v];
+    }
+    if (!is_numeric($v)) {
+        return VIDEO_DEFAULT;
+    }
+    return max(VIDEO_MIN, min(VIDEO_MAX, (int) round((float) $v)));
 }
 
 function sport_row_out(array $row, bool $full): array
@@ -30,10 +46,12 @@ function sport_row_out(array $row, bool $full): array
     ];
     if ($full) {
         $config = json_decode($row['config'], true);
+        $config = is_array($config) ? $config + default_sport_config() : default_sport_config();
+        $config['video'] = video_pct($config['video']);
         $out += [
             'call_key'   => $row['call_key'],
             'call_name'  => $row['call_name'],
-            'config'     => is_array($config) ? $config + default_sport_config() : default_sport_config(),
+            'config'     => $config,
             'version'    => (int) $row['version'],
             'updated_at' => $row['updated_at'],
             'updated_by' => $row['updated_by'],
@@ -112,7 +130,7 @@ function sanitize_sport_config($cfg): array
         throw new HttpError('Invalid config');
     }
     $out = default_sport_config();
-    $out['video'] = pick($cfg, 'video', VIDEO_SIZES, 'md');
+    $out['video'] = video_pct($cfg['video'] ?? VIDEO_DEFAULT);
 
     $status = [];
     foreach ((array) ($cfg['status'] ?? []) as $s) {

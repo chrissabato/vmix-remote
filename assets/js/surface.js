@@ -2,7 +2,7 @@
 // [video | side groups] on top, bottom groups below.
 
 import { h } from './ui.js';
-import { buttonClass } from './theme.js';
+import { buttonClass, videoPct } from './theme.js';
 
 const KEY_LABELS = {
   Space: '␣', Enter: '↵', Tab: '⇥', Backspace: '⌫', Delete: 'Del', Insert: 'Ins',
@@ -35,7 +35,7 @@ export function renderSurface(sport, videoNode, groupNode, extra = {}) {
   const cfg = sport.config;
   const surface = h('div', {
     class: `surface ${videoNode ? 'has-video' : ''}`,
-    dataset: { video: cfg.video || 'md' },
+    style: `--video-w: ${videoPct(cfg.video)}%`, // custom properties need the string form
   });
   const side = h('div', { class: 'zone zone-side', dataset: { zone: 'side' } });
   const bottom = h('div', { class: 'zone zone-bottom', dataset: { zone: 'bottom' } });

@@ -67,8 +67,15 @@ export const STATUS_TYPES = [
   { id: 'ftb', label: 'FTB', desc: 'Fade to black' },
 ];
 
-export const VIDEO_SIZES = [
-  { id: 'sm', label: 'Small' },
-  { id: 'md', label: 'Medium' },
-  { id: 'lg', label: 'Large' },
-];
+// Video width as a percentage of the screen; must match lib/sports.php.
+export const VIDEO_MIN = 25;
+export const VIDEO_MAX = 80;
+export const VIDEO_DEFAULT = 52;
+const VIDEO_LEGACY = { sm: 38, md: 52, lg: 66 }; // old Small/Medium/Large presets
+
+export function videoPct(v) {
+  if (VIDEO_LEGACY[v]) return VIDEO_LEGACY[v];
+  const n = Number(v);
+  if (v === '' || v === null || !Number.isFinite(n)) return VIDEO_DEFAULT;
+  return Math.max(VIDEO_MIN, Math.min(VIDEO_MAX, Math.round(n)));
+}

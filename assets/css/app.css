@@ -14,9 +14,6 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
   align-content: start;
   grid-template-columns: minmax(0, 1fr);
 }
-.surface[data-video="sm"] { --video-w: 38%; }
-.surface[data-video="md"] { --video-w: 52%; }
-.surface[data-video="lg"] { --video-w: 66%; }
 
 .zone {
   display: flex;
@@ -39,10 +36,13 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
 
 @media (min-width: 900px) {
   .surface.has-video {
-    grid-template-columns: minmax(0, var(--video-w)) minmax(14rem, 1fr);
+    /* --video-w is the sport config's percentage; side groups always keep at least 14rem. */
+    grid-template-columns: minmax(0, min(var(--video-w, 52%), calc(100% - 14rem - 0.75rem))) minmax(14rem, 1fr);
     grid-template-areas: "video side" "bottom bottom";
   }
-  .surface.has-video > .zone-video { grid-area: video; }
+  .surface.has-video > .zone-video { grid-area: video; position: relative; }
+  .surface.has-video .video-resize { display: flex; }
+  .surface.has-video .video-resize-label { display: block; }
   .surface.has-video > .zone-side { grid-area: side; flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
   .surface.has-video > .zone-bottom { grid-area: bottom; }
   .surface.has-video > .zone-side:empty { display: flex; }
@@ -63,6 +63,25 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
 }
 
 /* ---- Editor ------------------------------------------------------------------ */
+/* Drag handle on the video's right edge (desktop layout only). */
+.video-resize {
+  display: none;
+  position: absolute; top: 0; bottom: 0; right: -0.6rem; width: 0.75rem;
+  align-items: center; justify-content: center;
+  cursor: col-resize; touch-action: none; z-index: 6;
+}
+.video-resize::before {
+  content: ""; width: 4px; height: 3rem; border-radius: 9999px;
+  background: rgb(82 82 91); transition: background-color 0.1s, height 0.1s;
+}
+.video-resize:hover::before, .video-resize.is-dragging::before, .video-resize:focus-visible::before { background: rgb(96 165 250); height: 5rem; }
+.video-resize:focus-visible { outline: none; }
+.video-resize-label {
+  display: none; position: absolute; top: 0.5rem; right: 0.5rem; pointer-events: none;
+  border-radius: 0.375rem; padding: 0.125rem 0.5rem; font-size: 0.75rem; font-weight: 600;
+  background: rgb(9 9 11 / 0.85); color: rgb(228 228 231);
+}
+.surface.is-resizing { cursor: col-resize; user-select: none; }
 .is-selected { outline: 2px solid rgb(96 165 250); outline-offset: 3px; }
 .vbtn.needs-fix:not(.is-selected) { outline: 2px dashed rgb(248 113 113); outline-offset: 2px; }
 

@@ -42,6 +42,7 @@ video to resume.
 **Editor** (Edit layout):
 - Click a button or group title to edit it in the side panel. Drag to rearrange.
 - Groups go **beside** the video or **below** it.
+- Drag the handle on the video's right edge to set its width (25–80% of the screen), or focus it and use the arrow keys.
 - A group's buttons either **wrap to fit** or use **defined rows**: you choose each button's row, each row stays on one line, and buttons shrink on narrow screens. Use “+ Row” or drag buttons between rows.
 - *Add buttons from vMix inputs* on a group creates Preview, Cut or Overlay buttons in bulk.
 - **Test in vMix** runs the button's function immediately, using the saved vMix address.

@@ -2,7 +2,7 @@
 
 import { api } from '../api.js';
 import { h, cls, button, field, toast, confirmDialog, openModal } from '../ui.js';
-import { COLORS, swatchClass, TALLY_TYPES, AUDIO_BUSES, STATUS_TYPES, VIDEO_SIZES } from '../theme.js';
+import { COLORS, swatchClass, TALLY_TYPES, AUDIO_BUSES, STATUS_TYPES, VIDEO_MIN, VIDEO_MAX, videoPct } from '../theme.js';
 import { renderSurface, groupCard, buttonRow, buttonRows, rowsOf, usesRows, buttonEl, keyLabel, normalizeKey } from '../surface.js';
 import { VMIX_FUNCTIONS, findFunction, suggestTally } from '../vmix-functions.js';
 import { exportSport, isExport, isLegacy, convertLegacy, downloadJson, pickJsonFile, newId } from '../import-export.js';
@@ -207,9 +207,75 @@ export default async function editor(root, { id }, ctx) {
     h('span', null, draft.call_key ? `Key ${draft.call_key}` : 'No call key set — operators will see no video and side groups move into the main flow.'));
 
     const surface = renderSurface(draft, video, groupNode, { side: [addTile('side')], bottom: [addTile('bottom')] });
+    attachVideoResize(surface);
     const scrollTop = canvas.scrollTop;
     canvas.replaceChildren(surface);
     canvas.scrollTop = scrollTop;
+  }
+
+  /** Drag handle on the video's right edge; also responds to arrow keys. */
+  function attachVideoResize(surface) {
+    const cell = surface.querySelector('.zone-video');
+    if (!cell) return;
+    const label = h('span', { class: 'video-resize-label' }, `${videoPct(draft.config.video)}%`);
+    const handle = h('div', {
+      class: 'video-resize', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical',
+      'aria-label': 'Video width', 'aria-valuemin': VIDEO_MIN, 'aria-valuemax': VIDEO_MAX,
+      'aria-valuenow': videoPct(draft.config.video), title: 'Drag to resize the video',
+    });
+    cell.append(handle, label);
+
+    const apply = (pct) => {
+      pct = videoPct(pct);
+      draft.config.video = pct;
+      surface.style.setProperty('--video-w', `${pct}%`);
+      label.textContent = `${pct}%`;
+      handle.setAttribute('aria-valuenow', pct);
+    };
+    const pctAt = (clientX) => {
+      const cs = getComputedStyle(surface);
+      const r = surface.getBoundingClientRect();
+      const left = r.left + parseFloat(cs.paddingLeft);
+      const width = r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      return ((clientX - left) / width) * 100;
+    };
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      handle.setPointerCapture(e.pointerId);
+      handle.classList.add('is-dragging');
+      surface.classList.add('is-resizing');
+      const start = draft.config.video;
+      const move = (ev) => apply(pctAt(ev.clientX));
+      const end = () => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', end);
+        handle.removeEventListener('pointercancel', end);
+        handle.classList.remove('is-dragging');
+        surface.classList.remove('is-resizing');
+        if (draft.config.video !== start) { changed(); if (selection && selection.kind === 'sport') renderDrawer(); }
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', end);
+      handle.addEventListener('pointercancel', end);
+    });
+    handle.addEventListener('click', (e) => e.stopPropagation()); // don't select the video cell
+    handle.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? 5 : 1;
+      const cur = videoPct(draft.config.video);
+      let next = null;
+      if (e.key === 'ArrowLeft') next = cur - step;
+      else if (e.key === 'ArrowRight') next = cur + step;
+      else if (e.key === 'Home') next = VIDEO_MIN;
+      else if (e.key === 'End') next = VIDEO_MAX;
+      if (next === null) return;
+      e.preventDefault();
+      apply(next);
+      updateChrome();
+      if (selection && selection.kind === 'sport') renderDrawer();
+    });
   }
 
   // ---- Selection / drawer -------------------------------------------------------
@@ -306,8 +372,8 @@ export default async function editor(root, { id }, ctx) {
       section('Video',
         field('vMix Call key', textInput(draft, 'call_key', { placeholder: 'e.g. 1234567890' }), 'Leave blank for no video.'),
         field('Call name', textInput(draft, 'call_name', { placeholder: 'TD' }), 'Name shown in vMix for this caller.'),
-        h('div', null, h('span', { class: cls.label }, 'Video size'),
-          segmented(VIDEO_SIZES, draft.config.video, (v) => { draft.config.video = v; changed(); renderDrawer(); }))),
+        h('div', null, h('span', { class: cls.label }, `Video width · ${videoPct(draft.config.video)}%`),
+          h('p', { class: 'text-xs text-zinc-500' }, `Drag the handle on the right edge of the video to resize it (${VIDEO_MIN}–${VIDEO_MAX}% of the screen). On phones and narrow windows the video is always full width.`))),
       section('Status bar', ...statusBoxes));
   }
 
@@ -758,7 +824,7 @@ export default async function editor(root, { id }, ctx) {
     const count = groupsIn.reduce((n, g) => n + (g.buttons || []).length, 0);
     if (!await confirmDialog(`Replace the current layout with ${groupsIn.length} groups and ${count} buttons from the file?\n\nThe vMix address and video settings stay as they are. Nothing is saved until you click Save.`, { okLabel: 'Replace layout' })) return;
     draft.config.groups = clone(groupsIn);
-    if (extra.video) draft.config.video = extra.video;
+    if (extra.video) draft.config.video = videoPct(extra.video);
     if (Array.isArray(extra.status)) draft.config.status = extra.status;
     changed();
     select(null);
