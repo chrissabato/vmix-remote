@@ -1,8 +1,12 @@
 <?php
 // Sessions, login, roles and CSRF.
 
-const LOGIN_MAX_FAILURES = 8;
-const LOGIN_WINDOW_SECONDS = 900;
+// Failed logins are counted per (IP, username) so one person's typos don't lock
+// out everyone sharing a venue network. The per-IP cap is a looser backstop
+// against password spraying across many usernames.
+const LOGIN_MAX_FAILURES = 10;
+const LOGIN_MAX_FAILURES_PER_IP = 40;
+const LOGIN_WINDOW_SECONDS = 300;
 const PASSWORD_MIN_LENGTH = 8;
 
 function session_boot(): void
@@ -120,10 +124,13 @@ function attempt_login(string $username, string $password): array
     $since = time() - LOGIN_WINDOW_SECONDS;
     $pdo->prepare('DELETE FROM login_attempts WHERE at < ?')->execute([$since]);
 
-    $st = $pdo->prepare('SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND at >= ?');
-    $st->execute([$ip, $since]);
-    if ((int) $st->fetchColumn() >= LOGIN_MAX_FAILURES) {
-        throw new HttpError('Too many failed logins. Try again in 15 minutes.', 429);
+    $name = mb_substr($username, 0, 100);
+    $st = $pdo->prepare('SELECT COUNT(*), SUM(username = ?) FROM login_attempts WHERE ip = ? AND at >= ?');
+    $st->execute([$name, $ip, $since]);
+    [$ipFailures, $userFailures] = array_map('intval', $st->fetch(PDO::FETCH_NUM));
+    if ($userFailures >= LOGIN_MAX_FAILURES || $ipFailures >= LOGIN_MAX_FAILURES_PER_IP) {
+        $minutes = (int) ceil(LOGIN_WINDOW_SECONDS / 60);
+        throw new HttpError("Too many failed logins. Try again in $minutes minutes.", 429);
     }
 
     $st = $pdo->prepare('SELECT id, username, role, password_hash FROM users WHERE username = ?');
@@ -132,9 +139,11 @@ function attempt_login(string $username, string $password): array
 
     if (!$row || !password_verify($password, $row['password_hash'])) {
         $pdo->prepare('INSERT INTO login_attempts (ip, username, at) VALUES (?, ?, ?)')
-            ->execute([$ip, mb_substr($username, 0, 100), time()]);
+            ->execute([$ip, $name, time()]);
         throw new HttpError('Wrong username or password', 401);
     }
+
+    $pdo->prepare('DELETE FROM login_attempts WHERE ip = ? AND username = ?')->execute([$ip, $name]);
 
     if (password_needs_rehash($row['password_hash'], PASSWORD_DEFAULT)) {
         $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
